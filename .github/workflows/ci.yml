@@ -166,3 +166,41 @@ jobs:
         uses: codecov/codecov-action@v6
         with:
           files: ./coverage.xml
+
+  # Parses the dbt project and loads the Dagster definitions for dev, which needs no
+  # BigQuery access, so placeholders stand in for the project and location.
+  dev-environment:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    env:
+      DFO_ENVIRONMENT: dev
+      BIGQUERY_PROJECT_ID: ci-placeholder
+      BIGQUERY_LOCATION: EU
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.1.0
+
+      - name: Cache uv
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/uv
+          key: ${{ runner.os }}-uv-${{ hashFiles('uv.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-uv-
+
+      - name: Set up Python 3.13
+        run: uv python install '3.13'
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Install dbt dependencies
+        run: uv run dbt deps --project-dir dbt/ --profiles-dir dbt/
+
+      - name: Parse dbt project
+        run: uv run dbt parse --project-dir dbt/ --profiles-dir dbt/ --warn-error
+
+      - name: Check Dagster definitions load
+        run: uv run dg check defs
