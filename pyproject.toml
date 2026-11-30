@@ -15,6 +15,7 @@ dependencies = [
     "dagster-duckdb>=0.29.10",
     "dagster-dbt>=0.29.10",
     "dbt-duckdb>=1.10.1",
+    "dbt-bigquery>=1.12.4",
     "httpx>=0.28.0",
     "oda-reader>=1.11.2",
     "openpyxl>=3.1.0",
