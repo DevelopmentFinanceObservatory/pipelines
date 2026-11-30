@@ -57,6 +57,18 @@ def test_defs_bind_the_dev_landing_store_to_its_variable(
     assert resources["landing_file_store"].base_path == dg.EnvVar("LANDING_STORE_URI")
 
 
+def test_defs_bind_the_dev_export_store_to_its_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test the dev environment reads the export store from EXPORT_STORE_URI"""
+    monkeypatch.setenv("DFO_ENVIRONMENT", Environment.DEV.value)
+
+    resources = defs().resources
+
+    assert resources is not None
+    assert resources["export_file_store"].base_path == dg.EnvVar("EXPORT_STORE_URI")
+
+
 def test_defs_bind_the_dev_warehouse_to_bigquery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

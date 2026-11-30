@@ -30,6 +30,7 @@ dependencies = [
     "pydantic>=2.13",
     "gcsfs>=2026.6.0",
     "google-cloud-bigquery[bqstorage]>=3.47.0",
+    "google-cloud-storage>=3.17.1",
 ]
 
 [build-system]

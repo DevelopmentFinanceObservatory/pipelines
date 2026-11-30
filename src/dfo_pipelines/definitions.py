@@ -32,7 +32,11 @@ def defs():
                     if environment is Environment.LOCAL
                     else dg.EnvVar("LANDING_STORE_URI")
                 ),
-                "export_file_store": UPathFileStoreResource(base_path="data/exports"),
+                "export_file_store": UPathFileStoreResource(
+                    base_path="data/exports"
+                    if environment is Environment.LOCAL
+                    else dg.EnvVar("EXPORT_STORE_URI")
+                ),
                 "warehouse": (
                     DuckDBWarehouseResource(database=dg.EnvVar("DUCKDB_PATH"))
                     if environment is Environment.LOCAL

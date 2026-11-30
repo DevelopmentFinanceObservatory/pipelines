@@ -351,3 +351,72 @@ def test_bigquery_load_counts_no_rows_when_the_job_reports_none(
     )
 
     assert rows == 0
+
+
+def _export(
+    bigquery_client: MagicMock,
+    partitions: list[tuple[Any, int]],
+    partition_type: str = "INTEGER",
+    directory: str = "gs://bucket/bundle",
+) -> tuple[int, list[str]]:
+    """Write `raw.t`, whose `date` column of `partition_type` holds `partitions`,
+    returning the row count and every statement issued"""
+    bigquery_client.get_table.return_value = bigquery.Table(
+        "project.raw.t",
+        schema=[
+            bigquery.SchemaField("date", partition_type),
+            bigquery.SchemaField("variable", "STRING"),
+            bigquery.SchemaField("value", "INTEGER"),
+        ],
+    )
+    bigquery_client.query.return_value.result.return_value = [
+        bigquery.Row(partition, {"date": 0, "f0_": 1}) for partition in partitions
+    ]
+
+    rows = BIGQUERY_WAREHOUSE.write_csv(
+        "raw.t", directory=directory, file_stem="observations", partition_column="date"
+    )
+
+    return rows, [query.args[0] for query in bigquery_client.query.call_args_list]
+
+
+def test_bigquery_write_csv_exports_each_partitions_rows_sorted_to_its_own_files(
+    bigquery_client: MagicMock,
+) -> None:
+    """Test each value is exported on its own to files named for it, overwriting,
+    with a header and sorted on every column nulls last, and the total row count is
+    returned"""
+    rows, [_, *exports] = _export(bigquery_client, [(2000, 1), (2001, 2)])
+
+    assert rows == 3
+    for value, export in zip((2000, 2001), exports, strict=True):
+        assert (
+            f"uri = 'gs://bucket/bundle/observations_{value}_*.csv', format = 'CSV',"
+            " header = true, overwrite = true)" in export
+        )
+        assert f"from raw.t where `date` = {value}" in export
+        assert export.endswith(
+            " order by `date` asc nulls last, `variable` asc nulls last,"
+            " `value` asc nulls last"
+        )
+    assert bigquery_client.query.return_value.result.call_count == 3
+
+
+def test_bigquery_write_csv_refuses_a_partition_column_of_another_type(
+    bigquery_client: MagicMock,
+) -> None:
+    """Test a partition column other than an integer is refused before any query"""
+    with pytest.raises(ValueError, match="STRING"):
+        _export(bigquery_client, [("2001", 1)], "STRING")
+
+    bigquery_client.query.assert_not_called()
+
+
+def test_bigquery_write_csv_refuses_a_directory_off_gcs(
+    bigquery_client: MagicMock, tmp_path: Path
+) -> None:
+    """Test a local directory is refused before any query"""
+    with pytest.raises(ValueError, match="gs://"):
+        _export(bigquery_client, [(2000, 1)], directory=str(tmp_path))
+
+    bigquery_client.query.assert_not_called()

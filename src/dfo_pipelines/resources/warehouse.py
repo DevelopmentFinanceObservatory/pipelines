@@ -294,4 +294,32 @@ class BigQueryWarehouseResource(WarehouseResource):
         file_stem: str,
         partition_column: str,
     ) -> int:
-        raise NotImplementedError
+        if not directory.startswith("gs://"):
+            raise ValueError(f"BigQuery exports only to gs://, not to {directory}")
+        with self._client() as client:
+            schema = client.get_table(model).schema
+            [partition_type] = [
+                field.field_type for field in schema if field.name == partition_column
+            ]
+            # EXPORT DATA documents no query parameters, so the values are inlined.
+            if partition_type not in ("INTEGER", "INT64"):
+                raise ValueError(
+                    f"{model}.{partition_column} is {partition_type}, not an integer"
+                )
+            ordering = ", ".join(f"`{field.name}` asc nulls last" for field in schema)
+            partitions = [
+                row.values()
+                for row in client.query(
+                    f"select `{partition_column}`, count(*) from {model}"
+                    f" group by `{partition_column}` order by `{partition_column}`"
+                ).result()
+            ]
+            for value, _ in partitions:
+                client.query(
+                    "export data options("
+                    f"uri = '{directory.rstrip('/')}/{file_stem}_{value}_*.csv',"
+                    " format = 'CSV', header = true, overwrite = true)"
+                    f" as select * from {model} where `{partition_column}` = {value}"
+                    f" order by {ordering}"
+                ).result()
+        return sum(count for _, count in partitions)
