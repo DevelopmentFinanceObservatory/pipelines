@@ -167,9 +167,9 @@ jobs:
         with:
           files: ./coverage.xml
 
-  # Parses the dbt project and loads the Dagster definitions for dev, which needs no
-  # BigQuery access, so placeholders stand in for the project and location.
-  dev-environment:
+  # Checks the dev configuration loads: the dbt profile and the Dagster resource
+  # bindings. Nothing connects to BigQuery, so placeholders stand in for its settings.
+  dev-config:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     env:
