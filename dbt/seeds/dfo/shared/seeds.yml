@@ -59,6 +59,7 @@ seeds:
         data_tests:
           - not_null
       - name: range
+        quote: true
         description: DCID of the type of the property's values
         data_tests:
           - not_null
