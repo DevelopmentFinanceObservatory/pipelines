@@ -14,10 +14,10 @@ on:
 permissions:
   contents: read
 
-# Every uv command uses uv.lock as committed and fails if it is stale, and dbt
-# and Dagster run against the local DuckDB warehouse.
 env:
+  # Every uv command uses uv.lock as committed and fails if it is stale.
   UV_LOCKED: "1"
+  # dbt and Dagster run against the local DuckDB warehouse.
   DFO_ENVIRONMENT: local
 
 jobs:
