@@ -209,22 +209,50 @@ def test_export_bundle_writes_a_bundle(tmp_path: Path) -> None:
     )
 
 
-def test_export_custom_data_writes_to_an_object_store(tmp_path: Path) -> None:
-    """Test the files `export_all` writes locally land under a remote directory"""
+def test_export_bundle_writes_a_bundle_when_the_statvar_model_is_empty(
+    tmp_path: Path,
+) -> None:
+    """Test an export whose StatVars all exist elsewhere declares none"""
+    out_dir = bundle_directory(tmp_path)
+
+    metadata = export_bundle(
+        EXPORT_SPEC,
+        warehouse=warehouse_with_tables(
+            tmp_path, *MODELS_SQL, "delete from test_import.statvars"
+        ),
+        out_dir=out_dir,
+        log=LOG,
+    )
+
+    assert metadata.statvar_count == 0
+    assert statvar_nodes(Path(str(out_dir))) == {}
+
+
+def test_export_custom_data_writes_to_an_object_store() -> None:
+    """Test the config and MCF files land under a remote directory"""
     manager = CustomDataManager()
     manager.set_import_name("test_import")
     manager.add_provenance(
         dcid="dcid:provenance/Test", url="https://example.org", source="dcid:Test"
     )
     manager.add_mcf_file(file_name="*.mcf", provenance="dcid:provenance/Test")
-    manager.export_all(tmp_path)
     out_dir = UPath(f"memory://{uuid4().hex}/bundle")
 
     export_custom_data(manager, out_dir)
 
-    assert {path.name: path.read_bytes() for path in out_dir.iterdir()} == {
-        path.name: path.read_bytes() for path in tmp_path.iterdir()
-    }
+    assert sorted(path.name for path in out_dir.iterdir()) == [
+        "config.json",
+        "custom_nodes.mcf",
+        "provenance.mcf",
+    ]
+    assert json.loads((out_dir / "config.json").read_text())["importName"] == (
+        "test_import"
+    )
+    assert (
+        (out_dir / "provenance.mcf")
+        .read_text()
+        .startswith("Node: dcid:provenance/Test\n")
+    )
 
 
 def test_export_bundle_writes_one_observations_file_per_partition(

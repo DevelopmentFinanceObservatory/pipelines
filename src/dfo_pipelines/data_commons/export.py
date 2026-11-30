@@ -287,7 +287,7 @@ def export_bundle(
         spec: Models to read, and how their columns map onto Data Commons
             properties.
         warehouse: Warehouse holding the models.
-        out_dir: Directory the bundle is written to.
+        out_dir: Existing directory the bundle is written to.
         log: Logger to use, e.g. an asset's `context.log`.
 
     Returns:
@@ -345,14 +345,16 @@ def export_bundle(
     log.info("Registering StatisticalVariable nodes")
     with tempfile.TemporaryDirectory() as staging_dir:
         statvars = warehouse.get_rows(spec.statvar_model)
-        statvars_csv = Path(staging_dir) / "statvars.csv"
-        _write_statvars_csv(statvars, statvars_csv)
-        manager.add_variables_to_mcf_from_csv(
-            statvars_csv,
-            column_to_property_mapping=spec.statvar_column_to_property,
-            csv_options=spec.statvar_csv_options,
-            ignore_columns=list(spec.statvar_ignore_columns),
-        )
+        # A model with no rows gives no columns to write a header from.
+        if statvars:
+            statvars_csv = Path(staging_dir) / "statvars.csv"
+            _write_statvars_csv(statvars, statvars_csv)
+            manager.add_variables_to_mcf_from_csv(
+                statvars_csv,
+                column_to_property_mapping=spec.statvar_column_to_property,
+                csv_options=spec.statvar_csv_options,
+                ignore_columns=list(spec.statvar_ignore_columns),
+            )
         manager.add_mcf_file(
             file_name="*.mcf",
             provenance=spec.provenance_dcid,
