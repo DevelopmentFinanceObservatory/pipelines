@@ -6,8 +6,10 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
+from dcp_tools import CustomDataManager
 from upath import UPath
 
 from dfo_pipelines.data_commons.export import (
@@ -17,6 +19,7 @@ from dfo_pipelines.data_commons.export import (
     ExportSpec,
     ObservationInput,
     export_bundle,
+    export_custom_data,
 )
 from tests.helpers import warehouse_with_tables
 
@@ -162,9 +165,16 @@ MODELS_SQL = (
 )
 
 
+def bundle_directory(parent: Path) -> UPath:
+    """An empty bundle directory under `parent`, as `write_once_directory` gives"""
+    out_dir = UPath(parent / "bundle")
+    out_dir.mkdir()
+    return out_dir
+
+
 def run_export(tmp_path: Path) -> tuple[ExportMetadata, Path]:
     """Export the fixture bundle, returning the result and the directory written to"""
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
     metadata = export_bundle(
         EXPORT_SPEC,
         warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
@@ -199,16 +209,22 @@ def test_export_bundle_writes_a_bundle(tmp_path: Path) -> None:
     )
 
 
-def test_export_bundle_clears_the_output_directory(tmp_path: Path) -> None:
-    """Test the export removes files an earlier export left in the directory"""
-    _, out_dir = run_export(tmp_path)
-    stale = out_dir / "observations_1999.csv"
-    stale.write_text("variable,date,entity1,entity2,value,unit\n")
+def test_export_custom_data_writes_to_an_object_store(tmp_path: Path) -> None:
+    """Test the files `export_all` writes locally land under a remote directory"""
+    manager = CustomDataManager()
+    manager.set_import_name("test_import")
+    manager.add_provenance(
+        dcid="dcid:provenance/Test", url="https://example.org", source="dcid:Test"
+    )
+    manager.add_mcf_file(file_name="*.mcf", provenance="dcid:provenance/Test")
+    manager.export_all(tmp_path)
+    out_dir = UPath(f"memory://{uuid4().hex}/bundle")
 
-    metadata, _ = run_export(tmp_path)
+    export_custom_data(manager, out_dir)
 
-    assert not stale.exists()
-    assert metadata.observation_file_count == 2
+    assert {path.name: path.read_bytes() for path in out_dir.iterdir()} == {
+        path.name: path.read_bytes() for path in tmp_path.iterdir()
+    }
 
 
 def test_export_bundle_writes_one_observations_file_per_partition(
@@ -241,7 +257,7 @@ def test_export_bundle_writes_the_same_bytes_whatever_the_row_order(
                 for table in ("test_import.statvars", "test_import.observations")
             ),
         )
-        out_dir = UPath(directory / "bundle")
+        out_dir = bundle_directory(directory)
         export_bundle(EXPORT_SPEC, warehouse=warehouse, out_dir=out_dir, log=LOG)
         out_dirs.append(Path(str(out_dir)))
 
@@ -284,7 +300,7 @@ def run_export_with_about_observations(tmp_path: Path) -> tuple[ExportMetadata, 
         observation_inputs=(OBSERVATIONS, ABOUT_OBSERVATIONS),
         constant_observation_properties={"observationPeriod": "P1Y"},
     )
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
     metadata = export_bundle(
         spec,
         warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
@@ -379,7 +395,7 @@ def test_export_bundle_refuses_a_file_two_observation_patterns_match(
         export_bundle(
             spec,
             warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
-            out_dir=UPath(tmp_path / "bundle"),
+            out_dir=bundle_directory(tmp_path),
             log=LOG,
         )
 
@@ -397,7 +413,7 @@ def test_export_bundle_writes_constant_observation_properties_to_the_config(
     spec = dataclasses.replace(
         EXPORT_SPEC, constant_observation_properties={"observationPeriod": "P1Y"}
     )
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
     export_bundle(
         spec,
         warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
@@ -473,7 +489,7 @@ def test_export_bundle_skips_a_statvar_column_the_spec_ignores(tmp_path: Path) -
         "update test_import.statvars set internal_flag = true",
     )
 
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
     metadata = export_bundle(
         replace(EXPORT_SPEC, statvar_ignore_columns=("internal_flag",)),
         warehouse=warehouse,
@@ -499,7 +515,7 @@ def test_export_bundle_does_not_coerce_a_numeric_looking_string(
         """,
     )
 
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
     export_bundle(
         replace(
             EXPORT_SPEC,
@@ -562,6 +578,7 @@ def test_export_bundle_fails_before_writing_when_a_documentation_file_is_missing
     shutil.copytree(FIXTURES / "docs", docs_dir)
     (docs_dir / missing).unlink()
     out_dir = tmp_path / "bundle"
+    out_dir.mkdir()
 
     with pytest.raises(FileNotFoundError, match=missing):
         export_bundle(
@@ -633,7 +650,7 @@ def test_export_bundle_leaves_unreleased_changelog_entries_out(tmp_path: Path) -
     export_bundle(
         spec,
         warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
-        out_dir=UPath(tmp_path / "bundle"),
+        out_dir=bundle_directory(tmp_path),
         log=LOG,
     )
 
@@ -677,7 +694,7 @@ select
 def test_export_bundle_writes_the_source_the_spec_names(tmp_path: Path) -> None:
     """Test the Source node takes its properties from the model's columns"""
     warehouse = warehouse_with_tables(tmp_path, *MODELS_SQL, SOURCE_SQL)
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
 
     export_bundle(
         replace(EXPORT_SPEC, source_model="test_import.source"),
@@ -729,6 +746,7 @@ def export_with_provenance_column(
         """,
     )
     out_dir = tmp_path / "bundle"
+    out_dir.mkdir()
     export_bundle(
         replace(EXPORT_SPEC, provenance_column_to_property={column: property_name}),
         warehouse=warehouse,
@@ -742,7 +760,7 @@ def test_export_bundle_writes_the_conversion_recipe_onto_the_provenance(
     tmp_path: Path,
 ) -> None:
     """Test a spec's conversion recipe is written as a conversionRecipe reference arc"""
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
 
     export_bundle(
         replace(EXPORT_SPEC, conversion_recipe=ConversionRecipe.IMF),

@@ -14,6 +14,7 @@ platform contract. dfo-apis refuses to convert a series whose provenance declare
 recipe, so every export states its recipe, or that it has none, on its spec.
 """
 
+import csv
 import hashlib
 import logging
 import re
@@ -240,6 +241,39 @@ def _file_pattern(stem: str) -> str:
     return f"{stem}_*.csv"
 
 
+def _write_statvars_csv(rows: list[dict[str, Any]], path: Path) -> None:
+    """Write `rows` to `path` as CSV with a header, sorted ascending on every column
+    in order, nulls last, with `None` written as an empty field"""
+    [first, *_] = rows
+    columns = list(first)
+    with path.open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(columns)
+        writer.writerows(
+            sorted(
+                ([row[column] for column in columns] for row in rows),
+                key=lambda values: [(value is None, value) for value in values],
+            )
+        )
+
+
+def export_custom_data(
+    manager: CustomDataManager, out_dir: UPath, *, validate_data: bool = False
+) -> None:
+    """Write `manager`'s config, MCF and data into `out_dir`, which may be remote
+
+    `export_all` writes only to local disk, so the files are staged in a temporary
+    directory and then copied across.
+    """
+    with tempfile.TemporaryDirectory() as staging_dir:
+        manager.export_all(staging_dir, validate_data=validate_data)
+        for path in Path(staging_dir).rglob("*"):
+            if path.is_file():
+                (out_dir / path.relative_to(staging_dir).as_posix()).write_bytes(
+                    path.read_bytes()
+                )
+
+
 def export_bundle(
     spec: ExportSpec,
     *,
@@ -248,10 +282,6 @@ def export_bundle(
     log: logging.Logger,
 ) -> ExportMetadata:
     """Write the models named by `spec` to `out_dir` as a Data Commons import bundle.
-
-    `export_all` empties `out_dir` before writing the config and the MCF, so the
-    bundle carries only what this export wrote — and so the observations are written
-    after it, while everything the config records is registered before it.
 
     Args:
         spec: Models to read, and how their columns map onto Data Commons
@@ -272,9 +302,6 @@ def export_bundle(
         FileNotFoundError: If `spec.docs_dir` is missing a documentation file.
     """
     log.info("Generating Data Commons export...")
-
-    log.debug("Creating output directory")
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     manager = CustomDataManager()
     manager.set_import_name(spec.import_name)
@@ -317,11 +344,9 @@ def export_bundle(
 
     log.info("Registering StatisticalVariable nodes")
     with tempfile.TemporaryDirectory() as staging_dir:
-        statvar_count = warehouse.write_csv(
-            spec.statvar_model, directory=staging_dir, file_stem="statvars"
-        )
-        # dcp-tools reads the statvars from one file, so a sharded write fails here.
-        [statvars_csv] = Path(staging_dir).glob("statvars*.csv")
+        statvars = warehouse.get_rows(spec.statvar_model)
+        statvars_csv = Path(staging_dir) / "statvars.csv"
+        _write_statvars_csv(statvars, statvars_csv)
         manager.add_variables_to_mcf_from_csv(
             statvars_csv,
             column_to_property_mapping=spec.statvar_column_to_property,
@@ -343,7 +368,7 @@ def export_bundle(
         )
 
     log.info("Writing MCF files")
-    manager.export_all(str(out_dir), validate_data=True)
+    export_custom_data(manager, out_dir, validate_data=True)
 
     log.info("Writing observations")
     observation_count = 0
@@ -371,6 +396,6 @@ def export_bundle(
 
     return ExportMetadata(
         observation_count=observation_count,
-        statvar_count=statvar_count,
+        statvar_count=len(statvars),
         observation_file_count=len(written_files),
     )
