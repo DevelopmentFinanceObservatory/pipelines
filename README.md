@@ -19,7 +19,7 @@ Copy the example environment file, [`.env.example`](.env.example), and fill in t
 cp .env.example .env
 ```
 
-`DFO_ENVIRONMENT` selects where landing downloads are written: `local` uses `data/landing`, and `dev` uses the store `LANDING_STORE_URI` names, such as the dev project's GCS landing bucket. Definitions fail to load when it is unset or not one of these. The tests set it to `local` themselves.
+`DFO_ENVIRONMENT` selects where landing downloads are written and which warehouse Dagster and dbt use: `local` uses `data/landing` and the DuckDB database at `DUCKDB_PATH`, and `dev` uses the store `LANDING_STORE_URI` names, such as the dev project's GCS landing bucket, and the BigQuery project `BIGQUERY_PROJECT_ID` names. Definitions and dbt fail to load when it is unset or not one of these. After changing it, delete `dbt/target` and `src/dfo_pipelines/defs/.local_defs_state`, since Dagster reuses a cached dbt manifest parsed for the other environment. The tests set it to `local` themselves.
 
 ## Project structure
 

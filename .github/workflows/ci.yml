@@ -14,9 +14,11 @@ on:
 permissions:
   contents: read
 
-# Every uv command uses uv.lock as committed and fails if it is stale.
 env:
+  # Every uv command uses uv.lock as committed and fails if it is stale.
   UV_LOCKED: "1"
+  # dbt and Dagster run against the local DuckDB warehouse.
+  DFO_ENVIRONMENT: local
 
 jobs:
   lint:
@@ -146,7 +148,6 @@ jobs:
       - name: Check Dagster definitions load
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
-          DFO_ENVIRONMENT: local
         run: uv run dg check defs
 
       # Dagster's dbt build skips these, since it runs only tests attached to its assets.
