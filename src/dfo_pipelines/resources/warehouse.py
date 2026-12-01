@@ -66,15 +66,14 @@ class WarehouseResource(StrictConfigurableResource, ABC):
         *,
         directory: str,
         file_stem: str,
-        partition_column: str | None = None,
+        partition_column: str,
     ) -> int:
         """Write the rows of `model` to `directory` as CSV files with a header,
         returning the count of rows written
 
-        With `partition_column`, there is one or more files for each of its values,
-        named `<file_stem>_<value>`; without it, `<file_stem>`. Either name may take
-        a shard suffix before `.csv`. Rows are sorted ascending on every column in
-        table order, nulls last.
+        There is one or more files for each value of `partition_column`, named
+        `<file_stem>_<value>`, which may take a shard suffix before `.csv`. Rows are
+        sorted ascending on every column in table order, nulls last.
         """
 
 
@@ -163,16 +162,9 @@ class DuckDBWarehouseResource(WarehouseResource):
         *,
         directory: str,
         file_stem: str,
-        partition_column: str | None = None,
+        partition_column: str,
     ) -> int:
         with self._connection() as connection:
-            if partition_column is None:
-                [(row_count,)] = connection.execute(
-                    f"copy (select * from {model} order by all) to ?"
-                    " (format csv, header)",
-                    [str(UPath(directory) / f"{file_stem}.csv")],
-                ).fetchall()
-                return row_count
             partitions = connection.sql(
                 f"select {partition_column}, count(*) from {model}"
                 f" group by {partition_column} order by {partition_column}"
@@ -300,6 +292,6 @@ class BigQueryWarehouseResource(WarehouseResource):
         *,
         directory: str,
         file_stem: str,
-        partition_column: str | None = None,
+        partition_column: str,
     ) -> int:
         raise NotImplementedError

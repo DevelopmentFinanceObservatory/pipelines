@@ -26,6 +26,7 @@ from itertools import permutations
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 from dcp_tools import CustomDataManager
 from dcp_tools.custom_data.models.common import mint_dcid
 from upath import UPath
@@ -240,6 +241,33 @@ def _file_pattern(stem: str) -> str:
     return f"{stem}_*.csv"
 
 
+def _write_statvars_csv(rows: list[dict[str, Any]], path: Path) -> None:
+    """Write `rows` to `path` as CSV, sorted ascending on every column in order,
+    nulls last"""
+    statvars = pd.DataFrame(rows)
+    statvars.sort_values(list(statvars.columns)).to_csv(path, index=False)
+
+
+def export_manager(
+    manager: CustomDataManager, out_dir: UPath, *, validate_data: bool = False
+) -> None:
+    """Write `manager`'s config, MCF and data into `out_dir`, which may be remote
+
+    `export_all` writes only to local disk, so the files are staged in a temporary
+    directory and then copied across.
+
+    For a manager built by hand. `export_bundle` builds one from an `ExportSpec` and
+    writes it through this function.
+    """
+    with tempfile.TemporaryDirectory() as staging_dir:
+        manager.export_all(staging_dir, validate_data=validate_data)
+        for path in Path(staging_dir).rglob("*"):
+            if path.is_file():
+                (out_dir / path.relative_to(staging_dir).as_posix()).write_bytes(
+                    path.read_bytes()
+                )
+
+
 def export_bundle(
     spec: ExportSpec,
     *,
@@ -249,15 +277,11 @@ def export_bundle(
 ) -> ExportMetadata:
     """Write the models named by `spec` to `out_dir` as a Data Commons import bundle.
 
-    `export_all` empties `out_dir` before writing the config and the MCF, so the
-    bundle carries only what this export wrote — and so the observations are written
-    after it, while everything the config records is registered before it.
-
     Args:
         spec: Models to read, and how their columns map onto Data Commons
             properties.
         warehouse: Warehouse holding the models.
-        out_dir: Directory the bundle is written to.
+        out_dir: Existing directory the bundle is written to.
         log: Logger to use, e.g. an asset's `context.log`.
 
     Returns:
@@ -272,9 +296,6 @@ def export_bundle(
         FileNotFoundError: If `spec.docs_dir` is missing a documentation file.
     """
     log.info("Generating Data Commons export...")
-
-    log.debug("Creating output directory")
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     manager = CustomDataManager()
     manager.set_import_name(spec.import_name)
@@ -317,17 +338,17 @@ def export_bundle(
 
     log.info("Registering StatisticalVariable nodes")
     with tempfile.TemporaryDirectory() as staging_dir:
-        statvar_count = warehouse.write_csv(
-            spec.statvar_model, directory=staging_dir, file_stem="statvars"
-        )
-        # dcp-tools reads the statvars from one file, so a sharded write fails here.
-        [statvars_csv] = Path(staging_dir).glob("statvars*.csv")
-        manager.add_variables_to_mcf_from_csv(
-            statvars_csv,
-            column_to_property_mapping=spec.statvar_column_to_property,
-            csv_options=spec.statvar_csv_options,
-            ignore_columns=list(spec.statvar_ignore_columns),
-        )
+        statvars = warehouse.get_rows(spec.statvar_model)
+        # A model with no rows gives no columns to write a header from.
+        if statvars:
+            statvars_csv = Path(staging_dir) / "statvars.csv"
+            _write_statvars_csv(statvars, statvars_csv)
+            manager.add_variables_to_mcf_from_csv(
+                statvars_csv,
+                column_to_property_mapping=spec.statvar_column_to_property,
+                csv_options=spec.statvar_csv_options,
+                ignore_columns=list(spec.statvar_ignore_columns),
+            )
         manager.add_mcf_file(
             file_name="*.mcf",
             provenance=spec.provenance_dcid,
@@ -343,7 +364,7 @@ def export_bundle(
         )
 
     log.info("Writing MCF files")
-    manager.export_all(str(out_dir), validate_data=True)
+    export_manager(manager, out_dir, validate_data=True)
 
     log.info("Writing observations")
     observation_count = 0
@@ -371,6 +392,6 @@ def export_bundle(
 
     return ExportMetadata(
         observation_count=observation_count,
-        statvar_count=statvar_count,
+        statvar_count=len(statvars),
         observation_file_count=len(written_files),
     )

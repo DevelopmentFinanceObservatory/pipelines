@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import DEFAULT, MagicMock, create_autospec
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -86,8 +87,9 @@ def test_load_parquet_loads_an_empty_file_as_an_empty_table(
     )
 
     assert rows == 0
-    warehouse.write_csv("raw.t", directory=str(tmp_path), file_stem="header")
-    assert (tmp_path / "header.csv").read_text() == ",".join(COLUMNS) + "\n"
+    assert isinstance(warehouse, DuckDBWarehouseResource)
+    with duckdb.connect(warehouse.database) as connection:
+        assert connection.sql("select * from raw.t").columns == list(COLUMNS)
 
 
 def test_load_parquet_replaces_an_existing_table(
@@ -189,23 +191,6 @@ def test_load_csv_as_strings_replaces_an_existing_table(
 
     assert rows == 1
     assert warehouse.get_rows("raw.codes") == [{"code": "4"}]
-
-
-def test_write_csv_writes_every_row_sorted_by_every_column_to_one_file(
-    warehouse: WarehouseResource, tmp_path: Path
-) -> None:
-    """Test one file named for the stem holds the header then every row, sorted by
-    the first column, then the next, and the row count is returned"""
-    _load_dated_rows(warehouse, tmp_path)
-    directory = tmp_path / "out"
-    directory.mkdir()
-
-    rows = warehouse.write_csv("raw.t", directory=str(directory), file_stem="t")
-
-    assert rows == 3
-    assert {path.name: path.read_text() for path in directory.iterdir()} == {
-        "t.csv": "date,variable,value\n2000,c,3\n2001,a,1\n2001,b,2\n"
-    }
 
 
 def test_write_csv_writes_each_partitions_rows_sorted_to_its_own_file(
