@@ -217,6 +217,15 @@ class BigQueryWarehouseResource(WarehouseResource):
                 )
             )
 
+    @staticmethod
+    def _write_csv_file(rows: pa.Table, path: UPath) -> None:
+        """Write `rows` to `path` as CSV with a header, formatted as DuckDB formats
+        it, so each warehouse writes the same bytes"""
+        with tempfile.TemporaryDirectory() as staging_dir:
+            staged = Path(staging_dir) / "rows.csv"
+            duckdb.from_arrow(rows).write_csv(str(staged), header=True)
+            path.write_bytes(staged.read_bytes())
+
     @override
     def load_parquet(
         self,
@@ -321,15 +330,8 @@ class BigQueryWarehouseResource(WarehouseResource):
                         ]
                     ),
                 ).to_arrow()
-                _write_csv_file(rows, UPath(directory) / f"{file_stem}_{value}.csv")
+                self._write_csv_file(
+                    rows, UPath(directory) / f"{file_stem}_{value}.csv"
+                )
                 row_count += rows.num_rows
         return row_count
-
-
-def _write_csv_file(rows: pa.Table, path: UPath) -> None:
-    """Write `rows` to `path` as CSV with a header, formatted as DuckDB formats it, so
-    each warehouse writes the same bytes"""
-    with tempfile.TemporaryDirectory() as staging_dir:
-        staged = Path(staging_dir) / "rows.csv"
-        duckdb.from_arrow(rows).write_csv(str(staged), header=True)
-        path.write_bytes(staged.read_bytes())
