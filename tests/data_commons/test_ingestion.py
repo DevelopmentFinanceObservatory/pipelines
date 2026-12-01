@@ -1,7 +1,8 @@
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
 import pytest
 from dcp_tools.gcp_utilities.ingestion import WorkflowContractError
@@ -175,206 +176,38 @@ def test_ingest_refuses_a_bundle_with_no_files(
     gcp.run_ingestion_workflow.assert_not_called()
 
 
-def test_ingest_refuses_a_bundle_neither_on_local_disk_nor_in_gcs(
+def test_ingest_downloads_a_remote_bundle_and_syncs_it(
     gcp: MagicMock, knowledge_graph: KnowledgeGraphResource
 ) -> None:
-    """Test a bundle elsewhere fails before reaching dcp-tools' local upload"""
-    with pytest.raises(ValueError, match="local disk or in GCS"):
-        ingest_bundle(
-            UPath("memory://bundle"),
-            import_name=IMPORT_NAME,
-            settings=knowledge_graph.settings,
-            log=LOG,
+    """Test a bundle off local disk reaches dcp-tools' upload as a local copy of its
+    files, at the paths they have in the bundle, and the workflow ingests it"""
+    bundle = UPath(f"memory://{uuid4().hex}/bundle")
+    (bundle / "observations").mkdir(parents=True)
+    (bundle / "config.json").write_text("{}")
+    (bundle / "observations" / "observations_2020.csv").write_text("date\n2020\n")
+    synced: dict[str, str] = {}
+
+    def record(_: object, directory: Path, **__: object) -> None:
+        # The directory is a temporary one, gone once the call returns
+        synced.update(
+            {
+                path.relative_to(directory).as_posix(): path.read_text()
+                for path in directory.rglob("*")
+                if path.is_file()
+            }
         )
 
-    gcp.sync_directory_to_gcs.assert_not_called()
-    gcp.run_ingestion_workflow.assert_not_called()
+    gcp.sync_directory_to_gcs.side_effect = record
 
-
-class FakeBlob:
-    """Object in a `FakeBucket`, with a string for its contents"""
-
-    def __init__(self, bucket: "FakeBucket", name: str, content: str | None) -> None:
-        self.bucket = bucket
-        self.name = name
-        self.content = content
-
-    def rewrite(
-        self, source: "FakeBlob", token: str | None = None
-    ) -> tuple[str | None, int, int]:
-        """Copy `source` here in two calls, as GCS does for a large object"""
-        if token is None:
-            return "rewrite-token", 0, 1
-        self.bucket.objects[self.name] = source.content
-        return None, 1, 1
-
-    def delete(self) -> None:
-        del self.bucket.objects[self.name]
-
-
-class FakeBucket:
-    """GCS bucket holding `objects`, by name to contents"""
-
-    def __init__(self, name: str, objects: Mapping[str, str | None]) -> None:
-        self.name = name
-        self.objects = dict(objects)
-
-    def list_blobs(self, prefix: str | None = None) -> list[FakeBlob]:
-        return [
-            FakeBlob(self, name, content)
-            for name, content in sorted(self.objects.items())
-            if name.startswith(prefix or "")
-        ]
-
-    def blob(self, name: str) -> FakeBlob:
-        return FakeBlob(self, name, self.objects.get(name))
-
-
-class FakeClient:
-    """GCS client reaching `buckets`"""
-
-    def __init__(self, *buckets: FakeBucket) -> None:
-        self.buckets = {bucket.name: bucket for bucket in buckets}
-
-    def bucket(self, name: str) -> FakeBucket:
-        return self.buckets[name]
-
-
-GCS_BUNDLE = "gs://exports/test_import/20260101T000000Z"
-BUNDLE_OBJECTS: dict[str, str | None] = {
-    "test_import/20260101T000000Z/config.json": "config",
-    "test_import/20260101T000000Z/nodes.mcf": "nodes",
-    "test_import/20260101T000000Z/observations/observations_2020.csv": "2020",
-    "test_import/20260101T000000Z/report.txt": "report",
-    "test_import/20260102T000000Z/config.json": "later config",
-}
-
-
-def connect_buckets(
-    gcp: MagicMock,
-    settings: KGSettings,
-    *,
-    bundle_objects: Mapping[str, str | None],
-    folder_objects: Mapping[str, str | None],
-) -> FakeBucket:
-    """Give the storage client an exports bucket holding `bundle_objects` and an
-    ingestion bucket holding `folder_objects`, and return the ingestion bucket"""
-    ingestion = FakeBucket(settings.gcs_bucket_name, folder_objects)
-    gcp.get_gcs_client.return_value = FakeClient(
-        FakeBucket("exports", bundle_objects), ingestion
-    )
-    return ingestion
-
-
-def ingest_from_gcs(settings: KGSettings) -> str:
-    """Ingest `GCS_BUNDLE` into the test knowledge graph"""
-    return ingest_bundle(
-        UPath(GCS_BUNDLE), import_name=IMPORT_NAME, settings=settings, log=LOG
+    ingest_bundle(
+        bundle, import_name=IMPORT_NAME, settings=knowledge_graph.settings, log=LOG
     )
 
-
-def test_ingest_copies_a_gcs_bundle_into_the_import_folder_then_ingests_it(
-    gcp: MagicMock, knowledge_graph: KnowledgeGraphResource
-) -> None:
-    """Test the bundle's files, and no others, land in the import's folder under
-    their names in the bundle, and the workflow ingests them"""
-    settings = knowledge_graph.settings
-    folder = f"{settings.gcs_input_folder_path}/{IMPORT_NAME}"
-
-    ingestion = connect_buckets(
-        gcp, settings, bundle_objects=BUNDLE_OBJECTS, folder_objects={}
-    )
-
-    destination = ingest_from_gcs(settings)
-
-    assert ingestion.objects == {
-        f"{folder}/config.json": "config",
-        f"{folder}/nodes.mcf": "nodes",
-        f"{folder}/observations/observations_2020.csv": "2020",
+    assert synced == {
+        "config.json": "{}",
+        "observations/observations_2020.csv": "date\n2020\n",
     }
-    assert destination == f"gs://{settings.gcs_bucket_name}/{folder}"
-    gcp.run_ingestion_workflow.assert_called_once_with(
-        settings, imports=IMPORT_NAME, skip_workflow_contract_check=True
-    )
-
-
-def test_ingest_deletes_what_else_the_import_folder_holds_and_nothing_beyond_it(
-    gcp: MagicMock, knowledge_graph: KnowledgeGraphResource
-) -> None:
-    """Test the import's folder ends holding only this bundle, and other imports'
-    folders, even one whose name starts with this import's, keep theirs"""
-    settings = knowledge_graph.settings
-    folder = f"{settings.gcs_input_folder_path}/{IMPORT_NAME}"
-    elsewhere = {
-        f"{settings.gcs_input_folder_path}/other_import/config.json": "other",
-        f"{folder}_old/config.json": "old",
-    }
-
-    ingestion = connect_buckets(
-        gcp,
-        settings,
-        bundle_objects=BUNDLE_OBJECTS,
-        folder_objects={
-            f"{folder}/config.json": "config",
-            f"{folder}/observations/observations_2019.csv": "2019",
-            f"{folder}/stale.mcf": "stale",
-            **elsewhere,
-        },
-    )
-
-    ingest_from_gcs(settings)
-
-    assert ingestion.objects == {
-        f"{folder}/config.json": "config",
-        f"{folder}/nodes.mcf": "nodes",
-        f"{folder}/observations/observations_2020.csv": "2020",
-        **elsewhere,
-    }
-
-
-@pytest.mark.parametrize(
-    "bundle_objects",
-    [{}, {"test_import/20260101T000000Z/report.txt": "report"}],
-    ids=["empty", "only-files-not-ingested"],
-)
-def test_ingest_refuses_a_gcs_bundle_with_no_files(
-    gcp: MagicMock,
-    knowledge_graph: KnowledgeGraphResource,
-    bundle_objects: dict[str, str | None],
-) -> None:
-    """Test an empty bundle leaves the import's folder as it was and ingests nothing"""
-    settings = knowledge_graph.settings
-    folder_objects = {f"{settings.gcs_input_folder_path}/{IMPORT_NAME}/a.csv": "a"}
-    ingestion = connect_buckets(
-        gcp, settings, bundle_objects=bundle_objects, folder_objects=folder_objects
-    )
-
-    with pytest.raises(ValueError, match="Found no bundle"):
-        ingest_from_gcs(settings)
-
-    assert ingestion.objects == folder_objects
-    gcp.run_ingestion_workflow.assert_not_called()
-
-
-def test_ingest_copies_nothing_when_the_workflow_contract_fails(
-    gcp: MagicMock, knowledge_graph: KnowledgeGraphResource
-) -> None:
-    """Test a workflow from an older stack stops a GCS bundle's ingestion before any
-    write to the import's folder"""
-    settings = knowledge_graph.settings
-    folder_objects = {f"{settings.gcs_input_folder_path}/{IMPORT_NAME}/a.csv": "a"}
-    ingestion = connect_buckets(
-        gcp, settings, bundle_objects=BUNDLE_OBJECTS, folder_objects=folder_objects
-    )
-    gcp.check_ingestion_workflow_contract.side_effect = WorkflowContractError(
-        "older stack"
-    )
-
-    with pytest.raises(WorkflowContractError, match="older stack"):
-        ingest_from_gcs(settings)
-
-    assert ingestion.objects == folder_objects
-    gcp.run_ingestion_workflow.assert_not_called()
+    gcp.run_ingestion_workflow.assert_called_once()
 
 
 def test_knowledge_graph_settings_build_beside_the_project_env_file(
