@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, override
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 from dagster_duckdb import DuckDBResource
@@ -294,32 +295,41 @@ class BigQueryWarehouseResource(WarehouseResource):
         file_stem: str,
         partition_column: str,
     ) -> int:
-        if not directory.startswith("gs://"):
-            raise ValueError(f"BigQuery exports only to gs://, not to {directory}")
+        row_count = 0
         with self._client() as client:
             schema = client.get_table(model).schema
             [partition_type] = [
                 field.field_type for field in schema if field.name == partition_column
             ]
-            # EXPORT DATA documents no query parameters, so the values are inlined.
-            if partition_type not in ("INTEGER", "INT64"):
-                raise ValueError(
-                    f"{model}.{partition_column} is {partition_type}, not an integer"
-                )
             ordering = ", ".join(f"`{field.name}` asc nulls last" for field in schema)
-            partitions = [
-                row.values()
+            values = [
+                row[0]
                 for row in client.query(
-                    f"select `{partition_column}`, count(*) from {model}"
-                    f" group by `{partition_column}` order by `{partition_column}`"
+                    f"select distinct `{partition_column}` from {model}"
+                    f" order by `{partition_column}`"
                 ).result()
             ]
-            for value, _ in partitions:
-                client.query(
-                    "export data options("
-                    f"uri = '{directory.rstrip('/')}/{file_stem}_{value}_*.csv',"
-                    " format = 'CSV', header = true, overwrite = true)"
-                    f" as select * from {model} where `{partition_column}` = {value}"
-                    f" order by {ordering}"
-                ).result()
-        return sum(count for _, count in partitions)
+            for value in values:
+                rows = client.query(
+                    f"select * from {model} where `{partition_column}` = @value"
+                    f" order by {ordering}",
+                    job_config=bigquery.QueryJobConfig(
+                        query_parameters=[
+                            bigquery.ScalarQueryParameter(
+                                "value", partition_type, value
+                            )
+                        ]
+                    ),
+                ).to_arrow()
+                _write_csv_file(rows, UPath(directory) / f"{file_stem}_{value}.csv")
+                row_count += rows.num_rows
+        return row_count
+
+
+def _write_csv_file(rows: pa.Table, path: UPath) -> None:
+    """Write `rows` to `path` as CSV with a header, formatted as DuckDB formats it, so
+    each warehouse writes the same bytes"""
+    with tempfile.TemporaryDirectory() as staging_dir:
+        staged = Path(staging_dir) / "rows.csv"
+        duckdb.from_arrow(rows).write_csv(str(staged), header=True)
+        path.write_bytes(staged.read_bytes())

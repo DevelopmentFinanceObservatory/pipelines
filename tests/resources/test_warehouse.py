@@ -2,12 +2,14 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import DEFAULT, MagicMock, create_autospec
+from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from google.cloud import bigquery
+from upath import UPath
 
 from dfo_pipelines.resources.warehouse import (
     BigQueryWarehouseResource,
@@ -353,70 +355,96 @@ def test_bigquery_load_counts_no_rows_when_the_job_reports_none(
     assert rows == 0
 
 
-def _export(
-    bigquery_client: MagicMock,
-    partitions: list[tuple[Any, int]],
-    partition_type: str = "INTEGER",
-    directory: str = "gs://bucket/bundle",
-) -> tuple[int, list[str]]:
-    """Write `raw.t`, whose `date` column of `partition_type` holds `partitions`,
-    returning the row count and every statement issued"""
+ROWS_BY_DATE = {
+    2000: pa.table(
+        {
+            "date": pa.array([2000], pa.int64()),
+            "day": pa.array([date(2000, 1, 2)]),
+            "value": pa.array([1.5]),
+            "count": pa.array([7], pa.int64()),
+            "flag": pa.array([True]),
+        }
+    ),
+    2001: pa.table(
+        {
+            "date": pa.array([2001, 2001], pa.int64()),
+            "day": pa.array([date(2001, 3, 4), None]),
+            "value": pa.array([0.1, None]),
+            "count": pa.array([5, None], pa.int64()),
+            "flag": pa.array([False, None]),
+        }
+    ),
+}
+
+
+def _write_from_bigquery(bigquery_client: MagicMock, directory: str) -> int:
+    """Write `raw.t` from BigQuery, which returns `ROWS_BY_DATE` sorted"""
     bigquery_client.get_table.return_value = bigquery.Table(
         "project.raw.t",
         schema=[
-            bigquery.SchemaField("date", partition_type),
-            bigquery.SchemaField("variable", "STRING"),
-            bigquery.SchemaField("value", "INTEGER"),
+            bigquery.SchemaField("date", "INTEGER"),
+            bigquery.SchemaField("day", "DATE"),
+            bigquery.SchemaField("value", "FLOAT"),
+            bigquery.SchemaField("count", "INTEGER"),
+            bigquery.SchemaField("flag", "BOOLEAN"),
         ],
     )
-    bigquery_client.query.return_value.result.return_value = [
-        bigquery.Row(partition, {"date": 0, "f0_": 1}) for partition in partitions
+    values = MagicMock()
+    values.result.return_value = [
+        bigquery.Row((value,), {"date": 0}) for value in ROWS_BY_DATE
     ]
-
-    rows = BIGQUERY_WAREHOUSE.write_csv(
+    partitions = [
+        MagicMock(**{"to_arrow.return_value": rows}) for rows in ROWS_BY_DATE.values()
+    ]
+    bigquery_client.query.side_effect = [values, *partitions]
+    return BIGQUERY_WAREHOUSE.write_csv(
         "raw.t", directory=directory, file_stem="observations", partition_column="date"
     )
 
-    return rows, [query.args[0] for query in bigquery_client.query.call_args_list]
 
-
-def test_bigquery_write_csv_exports_each_partitions_rows_sorted_to_its_own_files(
-    bigquery_client: MagicMock,
-) -> None:
-    """Test each value is exported on its own to files named for it, overwriting,
-    with a header and sorted on every column nulls last, and the total row count is
-    returned"""
-    rows, [_, *exports] = _export(bigquery_client, [(2000, 1), (2001, 2)])
-
-    assert rows == 3
-    for value, export in zip((2000, 2001), exports, strict=True):
-        assert (
-            f"uri = 'gs://bucket/bundle/observations_{value}_*.csv', format = 'CSV',"
-            " header = true, overwrite = true)" in export
-        )
-        assert f"from raw.t where `date` = {value}" in export
-        assert export.endswith(
-            " order by `date` asc nulls last, `variable` asc nulls last,"
-            " `value` asc nulls last"
-        )
-    assert bigquery_client.query.return_value.result.call_count == 3
-
-
-def test_bigquery_write_csv_refuses_a_partition_column_of_another_type(
-    bigquery_client: MagicMock,
-) -> None:
-    """Test a partition column other than an integer is refused before any query"""
-    with pytest.raises(ValueError, match="STRING"):
-        _export(bigquery_client, [("2001", 1)], "STRING")
-
-    bigquery_client.query.assert_not_called()
-
-
-def test_bigquery_write_csv_refuses_a_directory_off_gcs(
+def test_bigquery_write_csv_writes_the_bytes_duckdb_writes(
     bigquery_client: MagicMock, tmp_path: Path
 ) -> None:
-    """Test a local directory is refused before any query"""
-    with pytest.raises(ValueError, match="gs://"):
-        _export(bigquery_client, [(2000, 1)], directory=str(tmp_path))
+    """Test each partition is written to its own file, to a remote directory, byte for
+    byte as DuckDB writes the same rows, with dates, floats, booleans and nulls in
+    an integer column, and the total row count is returned"""
+    duckdb_warehouse = DuckDBWarehouseResource(database=str(tmp_path / "db.duckdb"))
+    pq.write_table(pa.concat_tables(ROWS_BY_DATE.values()), tmp_path / "t.parquet")
+    duckdb_warehouse.load_parquet(
+        path=str(tmp_path / "t.parquet"), schema="raw", table="t"
+    )
+    duckdb_directory = tmp_path / "duckdb"
+    duckdb_directory.mkdir()
+    duckdb_warehouse.write_csv(
+        "raw.t",
+        directory=str(duckdb_directory),
+        file_stem="observations",
+        partition_column="date",
+    )
+    bigquery_directory = UPath(f"memory://{uuid4().hex}/bundle")
 
-    bigquery_client.query.assert_not_called()
+    rows = _write_from_bigquery(bigquery_client, str(bigquery_directory))
+
+    assert rows == 3
+    assert {path.name: path.read_bytes() for path in bigquery_directory.iterdir()} == {
+        path.name: path.read_bytes() for path in duckdb_directory.iterdir()
+    }
+
+
+def test_bigquery_write_csv_reads_each_partition_by_parameter_sorted_nulls_last(
+    bigquery_client: MagicMock,
+) -> None:
+    """Test each partition's rows are selected by a typed parameter and sorted on
+    every column in table order, nulls last"""
+    _write_from_bigquery(bigquery_client, f"memory://{uuid4().hex}/bundle")
+
+    [_, *reads] = bigquery_client.query.call_args_list
+    for value, read in zip(ROWS_BY_DATE, reads, strict=True):
+        assert read.args[0] == (
+            "select * from raw.t where `date` = @value order by `date` asc nulls last,"
+            " `day` asc nulls last, `value` asc nulls last, `count` asc nulls last,"
+            " `flag` asc nulls last"
+        )
+        assert read.kwargs["job_config"].query_parameters == [
+            bigquery.ScalarQueryParameter("value", "INTEGER", value)
+        ]

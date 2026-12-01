@@ -192,12 +192,12 @@ def test_ingest_refuses_a_bundle_neither_on_local_disk_nor_in_gcs(
 
 
 class FakeBlob:
-    """Object in a `FakeBucket`, whose checksum stands for its contents"""
+    """Object in a `FakeBucket`, with a string for its contents"""
 
-    def __init__(self, bucket: "FakeBucket", name: str, crc32c: str | None) -> None:
+    def __init__(self, bucket: "FakeBucket", name: str, content: str | None) -> None:
         self.bucket = bucket
         self.name = name
-        self.crc32c = crc32c
+        self.content = content
 
     def rewrite(
         self, source: "FakeBlob", token: str | None = None
@@ -205,8 +205,7 @@ class FakeBlob:
         """Copy `source` here in two calls, as GCS does for a large object"""
         if token is None:
             return "rewrite-token", 0, 1
-        self.bucket.objects[self.name] = source.crc32c
-        self.bucket.copied.append(self.name)
+        self.bucket.objects[self.name] = source.content
         return None, 1, 1
 
     def delete(self) -> None:
@@ -214,24 +213,18 @@ class FakeBlob:
 
 
 class FakeBucket:
-    """GCS bucket holding `objects`, by name to checksum, recording what it copies"""
+    """GCS bucket holding `objects`, by name to contents"""
 
     def __init__(self, name: str, objects: Mapping[str, str | None]) -> None:
         self.name = name
         self.objects = dict(objects)
-        self.copied: list[str] = []
 
     def list_blobs(self, prefix: str | None = None) -> list[FakeBlob]:
         return [
-            FakeBlob(self, name, crc32c)
-            for name, crc32c in sorted(self.objects.items())
+            FakeBlob(self, name, content)
+            for name, content in sorted(self.objects.items())
             if name.startswith(prefix or "")
         ]
-
-    def get_blob(self, name: str) -> FakeBlob | None:
-        if name not in self.objects:
-            return None
-        return FakeBlob(self, name, self.objects[name])
 
     def blob(self, name: str) -> FakeBlob:
         return FakeBlob(self, name, self.objects.get(name))
@@ -303,59 +296,6 @@ def test_ingest_copies_a_gcs_bundle_into_the_import_folder_then_ingests_it(
     gcp.run_ingestion_workflow.assert_called_once_with(
         settings, imports=IMPORT_NAME, skip_workflow_contract_check=True
     )
-
-
-def test_ingest_skips_copying_a_file_the_import_folder_holds_unchanged(
-    gcp: MagicMock, knowledge_graph: KnowledgeGraphResource
-) -> None:
-    """Test only the files whose checksums differ are copied"""
-    settings = knowledge_graph.settings
-    folder = f"{settings.gcs_input_folder_path}/{IMPORT_NAME}"
-
-    ingestion = connect_buckets(
-        gcp,
-        settings,
-        bundle_objects=BUNDLE_OBJECTS,
-        folder_objects={
-            f"{folder}/config.json": "config",
-            f"{folder}/nodes.mcf": "earlier nodes",
-        },
-    )
-
-    ingest_from_gcs(settings)
-
-    assert sorted(ingestion.copied) == [
-        f"{folder}/nodes.mcf",
-        f"{folder}/observations/observations_2020.csv",
-    ]
-    assert ingestion.objects[f"{folder}/nodes.mcf"] == "nodes"
-
-
-@pytest.mark.parametrize(
-    ("bundle_crc32c", "folder_crc32c"),
-    [(None, "config"), ("config", None), (None, None)],
-    ids=["bundle-unhashed", "folder-unhashed", "both-unhashed"],
-)
-def test_ingest_copies_a_file_whose_checksum_is_missing(
-    gcp: MagicMock,
-    knowledge_graph: KnowledgeGraphResource,
-    bundle_crc32c: str | None,
-    folder_crc32c: str | None,
-) -> None:
-    """Test a file is copied when it can't be shown to be unchanged"""
-    settings = knowledge_graph.settings
-    folder = f"{settings.gcs_input_folder_path}/{IMPORT_NAME}"
-
-    ingestion = connect_buckets(
-        gcp,
-        settings,
-        bundle_objects={"test_import/20260101T000000Z/config.json": bundle_crc32c},
-        folder_objects={f"{folder}/config.json": folder_crc32c},
-    )
-
-    ingest_from_gcs(settings)
-
-    assert ingestion.copied == [f"{folder}/config.json"]
 
 
 def test_ingest_deletes_what_else_the_import_folder_holds_and_nothing_beyond_it(

@@ -103,15 +103,6 @@ def _copy_into_folder(sources: dict[str, Blob], *, bucket: Bucket, folder: str) 
     for relative_name, source in sources.items():
         name = f"{folder}/{relative_name}"
         copied.add(name)
-        existing = bucket.get_blob(name)
-        # GCS leaves an object's hash unset in some cases, and then it can't be
-        # known to be unchanged.
-        if (
-            existing is not None
-            and source.crc32c is not None
-            and existing.crc32c == source.crc32c
-        ):
-            continue
         # A rewrite copies large objects across locations in several calls.
         target = bucket.blob(name)
         token, _, _ = target.rewrite(source)
