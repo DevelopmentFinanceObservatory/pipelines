@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import dagster as dg
 from dcp_tools import CustomDataManager
 
-from dfo_pipelines.data_commons.export import export_custom_data
+from dfo_pipelines.data_commons.export import export_manager
 from dfo_pipelines.data_commons.mcf import escape_markdown
 from dfo_pipelines.defs.dfo.ontology.assets import dfo_ontology_dc_ingestion
 from dfo_pipelines.orchestration.automation import EAGER_WHEN_CHECKS_PASS
@@ -81,7 +81,7 @@ def dfo_shared_dc_export(
         run_id=context.run.run_id,
         log=context.log,
     ) as out_dir:
-        export_custom_data(manager, out_dir)
+        export_manager(manager, out_dir)
 
         context.log.info(
             f"Exported {len(license_types)} licence types and {len(properties)}"

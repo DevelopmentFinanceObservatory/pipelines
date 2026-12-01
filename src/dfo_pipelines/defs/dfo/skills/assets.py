@@ -14,7 +14,7 @@ from dcp_tools import CustomDataManager
 from upath import UPath
 from yaml.constructor import ConstructorError
 
-from dfo_pipelines.data_commons.export import export_custom_data
+from dfo_pipelines.data_commons.export import export_manager
 from dfo_pipelines.data_commons.mcf import escape_markdown, mcf_node_dcids
 from dfo_pipelines.defs.dfo.ontology.assets import (
     ONTOLOGY_MCF,
@@ -676,7 +676,7 @@ def dfo_skills_dc_export(
         run_id=context.run.run_id,
         log=context.log,
     ) as out_dir:
-        export_custom_data(manager, out_dir)
+        export_manager(manager, out_dir)
         context.log.info(
             f"Exported {len(skills)} skills and {reference_count} references to"
             f" {out_dir}"

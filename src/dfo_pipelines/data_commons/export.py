@@ -248,13 +248,16 @@ def _write_statvars_csv(rows: list[dict[str, Any]], path: Path) -> None:
     statvars.sort_values(list(statvars.columns)).to_csv(path, index=False)
 
 
-def export_custom_data(
+def export_manager(
     manager: CustomDataManager, out_dir: UPath, *, validate_data: bool = False
 ) -> None:
     """Write `manager`'s config, MCF and data into `out_dir`, which may be remote
 
     `export_all` writes only to local disk, so the files are staged in a temporary
     directory and then copied across.
+
+    For a manager built by hand. `export_bundle` builds one from an `ExportSpec` and
+    writes it through this function.
     """
     with tempfile.TemporaryDirectory() as staging_dir:
         manager.export_all(staging_dir, validate_data=validate_data)
@@ -361,7 +364,7 @@ def export_bundle(
         )
 
     log.info("Writing MCF files")
-    export_custom_data(manager, out_dir, validate_data=True)
+    export_manager(manager, out_dir, validate_data=True)
 
     log.info("Writing observations")
     observation_count = 0

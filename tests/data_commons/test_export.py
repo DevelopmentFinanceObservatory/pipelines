@@ -19,7 +19,7 @@ from dfo_pipelines.data_commons.export import (
     ExportSpec,
     ObservationInput,
     export_bundle,
-    export_custom_data,
+    export_manager,
 )
 from tests.helpers import warehouse_with_tables
 
@@ -228,7 +228,7 @@ def test_export_bundle_writes_a_bundle_when_the_statvar_model_is_empty(
     assert statvar_nodes(Path(str(out_dir))) == {}
 
 
-def test_export_custom_data_writes_to_an_object_store() -> None:
+def test_export_manager_writes_to_an_object_store() -> None:
     """Test the config and MCF files land under a remote directory"""
     manager = CustomDataManager()
     manager.set_import_name("test_import")
@@ -238,7 +238,7 @@ def test_export_custom_data_writes_to_an_object_store() -> None:
     manager.add_mcf_file(file_name="*.mcf", provenance="dcid:provenance/Test")
     out_dir = UPath(f"memory://{uuid4().hex}/bundle")
 
-    export_custom_data(manager, out_dir)
+    export_manager(manager, out_dir)
 
     assert sorted(path.name for path in out_dir.iterdir()) == [
         "config.json",
