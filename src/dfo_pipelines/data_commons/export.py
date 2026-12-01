@@ -14,7 +14,6 @@ platform contract. dfo-apis refuses to convert a series whose provenance declare
 recipe, so every export states its recipe, or that it has none, on its spec.
 """
 
-import csv
 import hashlib
 import logging
 import re
@@ -27,6 +26,7 @@ from itertools import permutations
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 from dcp_tools import CustomDataManager
 from dcp_tools.custom_data.models.common import mint_dcid
 from upath import UPath
@@ -242,19 +242,10 @@ def _file_pattern(stem: str) -> str:
 
 
 def _write_statvars_csv(rows: list[dict[str, Any]], path: Path) -> None:
-    """Write `rows` to `path` as CSV with a header, sorted ascending on every column
-    in order, nulls last, with `None` written as an empty field"""
-    [first, *_] = rows
-    columns = list(first)
-    with path.open("w", newline="") as file:
-        writer = csv.writer(file)
-        writer.writerow(columns)
-        writer.writerows(
-            sorted(
-                ([row[column] for column in columns] for row in rows),
-                key=lambda values: [(value is None, value) for value in values],
-            )
-        )
+    """Write `rows` to `path` as CSV, sorted ascending on every column in order,
+    nulls last"""
+    statvars = pd.DataFrame(rows)
+    statvars.sort_values(list(statvars.columns)).to_csv(path, index=False)
 
 
 def export_custom_data(
