@@ -2,6 +2,7 @@ import logging
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
 import pytest
 from dcp_tools.gcp_utilities.ingestion import WorkflowContractError
@@ -175,19 +176,38 @@ def test_ingest_refuses_a_bundle_with_no_files(
     gcp.run_ingestion_workflow.assert_not_called()
 
 
-def test_ingest_refuses_a_bundle_not_on_local_disk(
+def test_ingest_downloads_a_remote_bundle_and_syncs_it(
     gcp: MagicMock, knowledge_graph: KnowledgeGraphResource
 ) -> None:
-    """Test a remote bundle fails rather than reaching dcp-tools' local upload"""
-    with pytest.raises(ValueError, match="local disk"):
-        ingest_bundle(
-            UPath("memory://bundle"),
-            import_name=IMPORT_NAME,
-            settings=knowledge_graph.settings,
-            log=LOG,
+    """Test a bundle off local disk reaches dcp-tools' upload as a local copy of its
+    files, at the paths they have in the bundle, and the workflow ingests it"""
+    bundle = UPath(f"memory://{uuid4().hex}/bundle")
+    (bundle / "observations").mkdir(parents=True)
+    (bundle / "config.json").write_text("{}")
+    (bundle / "observations" / "observations_2020.csv").write_text("date\n2020\n")
+    synced: dict[str, str] = {}
+
+    def record(_: object, directory: Path, **__: object) -> None:
+        # The directory is a temporary one, gone once the call returns
+        synced.update(
+            {
+                path.relative_to(directory).as_posix(): path.read_text()
+                for path in directory.rglob("*")
+                if path.is_file()
+            }
         )
 
-    gcp.sync_directory_to_gcs.assert_not_called()
+    gcp.sync_directory_to_gcs.side_effect = record
+
+    ingest_bundle(
+        bundle, import_name=IMPORT_NAME, settings=knowledge_graph.settings, log=LOG
+    )
+
+    assert synced == {
+        "config.json": "{}",
+        "observations/observations_2020.csv": "date\n2020\n",
+    }
+    gcp.run_ingestion_workflow.assert_called_once()
 
 
 def test_knowledge_graph_settings_build_beside_the_project_env_file(

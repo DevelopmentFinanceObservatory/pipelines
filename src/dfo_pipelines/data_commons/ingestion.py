@@ -8,6 +8,7 @@ folder holds that import's current bundle and nothing else.
 """
 
 import logging
+import tempfile
 from pathlib import Path
 
 from dcp_tools.gcp_utilities.clients import get_gcs_client
@@ -31,7 +32,7 @@ def ingest_bundle(
     on for as long as the ingestion takes, after this returns.
 
     Args:
-        bundle: Local directory the export wrote the bundle to.
+        bundle: Directory the export wrote the bundle to, on local disk or remote.
         import_name: Name of the import, which names its folder in the bucket.
         settings: Knowledge graph the bundle is ingested into.
         log: Logger to use, e.g. an asset's `context.log`.
@@ -40,13 +41,18 @@ def ingest_bundle(
         str: URI of the folder the bundle was synced to.
 
     Raises:
-        ValueError: If the bundle is not on local disk, or holds no files to upload.
+        ValueError: If the bundle holds no files to upload.
         WorkflowContractError: If the workflow comes from a Data Commons Platform
             stack dcp-tools can't start, or its definition cannot be read.
     """
     # dcp-tools uploads from local disk.
     if bundle.protocol not in ("", "file"):
-        raise ValueError(f"The bundle must be on local disk, not at {bundle}")
+        with tempfile.TemporaryDirectory() as staging_dir:
+            bundle.fs.get(f"{bundle.path}/", staging_dir, recursive=True)
+            log.info(f"Downloaded {bundle} to {staging_dir}")
+            return ingest_bundle(
+                UPath(staging_dir), import_name=import_name, settings=settings, log=log
+            )
     directory = Path(bundle.path)
     # Syncing nothing would leave the folder as it was, and the ingestion would
     # then publish the previous bundle as if it were this one. dcp-tools uploads

@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, override
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 from dagster_duckdb import DuckDBResource
@@ -216,6 +217,15 @@ class BigQueryWarehouseResource(WarehouseResource):
                 )
             )
 
+    @staticmethod
+    def _write_csv_file(rows: pa.Table, path: UPath) -> None:
+        """Write `rows` to `path` as CSV with a header, formatted as DuckDB formats
+        it, so each warehouse writes the same bytes"""
+        with tempfile.TemporaryDirectory() as staging_dir:
+            staged = Path(staging_dir) / "rows.csv"
+            duckdb.from_arrow(rows).write_csv(str(staged), header=True)
+            path.write_bytes(staged.read_bytes())
+
     @override
     def load_parquet(
         self,
@@ -294,4 +304,34 @@ class BigQueryWarehouseResource(WarehouseResource):
         file_stem: str,
         partition_column: str,
     ) -> int:
-        raise NotImplementedError
+        row_count = 0
+        with self._client() as client:
+            schema = client.get_table(model).schema
+            [partition_type] = [
+                field.field_type for field in schema if field.name == partition_column
+            ]
+            ordering = ", ".join(f"`{field.name}` asc nulls last" for field in schema)
+            values = [
+                row[0]
+                for row in client.query(
+                    f"select distinct `{partition_column}` from {model}"
+                    f" order by `{partition_column}`"
+                ).result()
+            ]
+            for value in values:
+                rows = client.query(
+                    f"select * from {model} where `{partition_column}` = @value"
+                    f" order by {ordering}",
+                    job_config=bigquery.QueryJobConfig(
+                        query_parameters=[
+                            bigquery.ScalarQueryParameter(
+                                "value", partition_type, value
+                            )
+                        ]
+                    ),
+                ).to_arrow()
+                self._write_csv_file(
+                    rows, UPath(directory) / f"{file_stem}_{value}.csv"
+                )
+                row_count += rows.num_rows
+        return row_count
