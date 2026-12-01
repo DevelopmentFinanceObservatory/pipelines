@@ -605,7 +605,8 @@ models:
             the opposite sign) fails the build here, and stops only this
             table's export.
           arguments:
-            expression: "value > 0 and isfinite(value)"
+            # value - value is 0 only for a finite value, on both warehouses.
+            expression: "value > 0 and value - value = 0"
     columns: &table_observation_columns
       - name: variable
         data_type: string

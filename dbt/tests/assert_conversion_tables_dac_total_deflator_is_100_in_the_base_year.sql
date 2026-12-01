@@ -20,7 +20,8 @@ with base_year_total as (
 )
 
 select 'no DAC Countries, Total deflator in the base year' as failure
-where not exists (select 1 from base_year_total)
+from (select count(*) as row_count from base_year_total) as counted
+where counted.row_count = 0
 
 union all
 
