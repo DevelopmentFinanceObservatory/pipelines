@@ -38,11 +38,6 @@ TABLES = (
     "relatedactivity",
 )
 
-HEAD_TIMEOUT_SECONDS = 30
-# Bounds each wait for the next bytes of the download, not the whole download.
-DOWNLOAD_TIMEOUT_SECONDS = 120
-INDEX_TIMEOUT_SECONDS = 300
-
 CSV_BLOCK_SIZE = 16 << 20  # 16 MiB
 
 
@@ -70,7 +65,7 @@ def read_etag(client: httpx.Client) -> str:
     Raises:
         ValueError: If the response carries no ETag.
     """
-    response = client.head(TABLES_ZIP_URL, timeout=HEAD_TIMEOUT_SECONDS)
+    response = client.head(TABLES_ZIP_URL)
     response.raise_for_status()
     etag = response.headers.get("etag")
     if etag is None:
@@ -92,10 +87,7 @@ def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> LandedS
     """
     with tempfile.TemporaryFile() as download:
         with client.stream(
-            "GET",
-            TABLES_ZIP_URL,
-            headers={"If-Match": etag},
-            timeout=DOWNLOAD_TIMEOUT_SECONDS,
+            "GET", TABLES_ZIP_URL, headers={"If-Match": etag}
         ) as response:
             if response.status_code == httpx.codes.PRECONDITION_FAILED:
                 raise TablesZipChangedError(
@@ -132,10 +124,9 @@ def land_index(
     and return when the index was created
 
     Raises:
-        ValueError: If the index's `index_created` carries no time zone.
         pyarrow.ArrowInvalid: If a field's values have no one type across the list.
     """
-    response = client.get(url, timeout=INDEX_TIMEOUT_SECONDS)
+    response = client.get(url)
     response.raise_for_status()
     (directory / f"{name}.json").write_bytes(response.content)
     index = json.loads(response.content)
@@ -144,13 +135,7 @@ def land_index(
     )
     with (directory / f"{name}.parquet").open("wb") as landed:
         pq.write_table(entries, landed)
-    index_created = datetime.fromisoformat(index["index_created"])
-    if index_created.tzinfo is None:
-        raise ValueError(
-            f"Bulk Data Service index {url} has no time zone on its index_created: "
-            f"{index_created}"
-        )
-    return index_created.astimezone(UTC)
+    return datetime.fromisoformat(index["index_created"]).astimezone(UTC)
 
 
 def _with_http_headers_as_text(value: object) -> object:

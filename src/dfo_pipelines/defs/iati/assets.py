@@ -28,7 +28,7 @@ OBSERVATION_CRON = "0 3,9,15,21 * * *"
 )
 def iati_source() -> dg.ObserveResult:
     """Observed IATI Tables zip, by its ETag."""
-    with httpx.Client(follow_redirects=True) as client:
+    with httpx.Client(follow_redirects=True, timeout=30) as client:
         etag = read_etag(client)
     return dg.ObserveResult(
         metadata={
@@ -47,7 +47,8 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
         dg.Failure: If the zip's ETag differs from the observed one, a snapshot
             no retry can land.
     """
-    with httpx.Client(follow_redirects=True) as client:
+    # Bounds each wait for the server, not a whole download.
+    with httpx.Client(follow_redirects=True, timeout=300) as client:
         try:
             snapshot = land_tables(
                 client, etag=observation.metadata["etag"], directory=directory

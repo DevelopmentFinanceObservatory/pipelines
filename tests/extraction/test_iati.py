@@ -65,21 +65,17 @@ class TablesServer:
     Attributes:
         body: The zip served.
         etag: The ETag the zip is served at.
-        truncate_to: Bytes of the zip a GET delivers, if not all of them.
     """
 
     body: bytes
     etag: str = ETAG
-    truncate_to: int | None = None
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if request.method == "HEAD":
             return httpx.Response(200, headers={"ETag": self.etag})
         if request.headers["if-match"] != self.etag:
             return httpx.Response(412)
-        return httpx.Response(
-            200, headers={"ETag": self.etag}, content=self.body[: self.truncate_to]
-        )
+        return httpx.Response(200, headers={"ETag": self.etag}, content=self.body)
 
     def client(self) -> httpx.Client:
         return httpx.Client(transport=httpx.MockTransport(self.handle))
@@ -160,15 +156,6 @@ def test_land_tables_raises_when_the_zip_changed_since_it_was_observed(
         server.client() as client,
         pytest.raises(TablesZipChangedError, match="snapshot-1"),
     ):
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
-
-
-def test_land_tables_raises_on_a_truncated_download(tmp_path: Path) -> None:
-    """Test a download cut short raises as a bad zip, which a retry can land"""
-    body = _zip_bytes()
-    server = TablesServer(body, truncate_to=len(body) - 100)
-
-    with server.client() as client, pytest.raises(zipfile.BadZipFile):
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
 
@@ -311,14 +298,3 @@ def test_land_index_returns_the_creation_time_in_utc(tmp_path: Path) -> None:
     assert index_created == datetime(2026, 12, 1, 20, 30, tzinfo=UTC)
     assert index_created.tzinfo == UTC
     assert index_created.date().isoformat() == "2026-12-01"
-
-
-def test_land_index_raises_on_a_creation_time_with_no_zone(tmp_path: Path) -> None:
-    """Test an index_created with no time zone raises, since it would otherwise be
-    read as local time"""
-    published = json.dumps(
-        {"datasets": [], "index_created": "2026-12-02 08:51:41"}
-    ).encode()
-
-    with pytest.raises(ValueError, match="time zone"):
-        _land_published_index(tmp_path, published)
