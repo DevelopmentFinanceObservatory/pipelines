@@ -125,8 +125,7 @@ def test_source_observes_the_zips_etag() -> None:
 
 def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) -> None:
     """Test the landing pins the tables to the observed ETag, writes every declared
-    file, and records the three release dates and the landed snapshot in its
-    metadata"""
+    file, and records the three release dates and the landed ETag in its metadata"""
     result, etags = _materialize(tmp_path)
 
     directory = landed_directory(result)
@@ -156,15 +155,6 @@ def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) ->
         "reporting_orgs_index": "2026-12-02",
     }
     assert metadata["etag"] == dg.TextMetadataValue(ETAG)
-    assert metadata["data_dump_updated_at"] == dg.TextMetadataValue(
-        "2026-12-01T15:29:13+00:00"
-    )
-    assert metadata["datasets_index_created"] == dg.TextMetadataValue(
-        "2026-12-02T08:51:41+00:00"
-    )
-    assert metadata["reporting_orgs_index_created"] == dg.TextMetadataValue(
-        "2026-12-02T09:05:00+00:00"
-    )
 
 
 @pytest.mark.parametrize("url", [DATASETS_INDEX_URL, REPORTING_ORGS_INDEX_URL])

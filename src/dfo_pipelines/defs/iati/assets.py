@@ -53,12 +53,7 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
             "datasets_index": datasets_index_created.date(),
             "reporting_orgs_index": reporting_orgs_index_created.date(),
         },
-        metadata={
-            "etag": observation.metadata["etag"],
-            "data_dump_updated_at": data_dump_updated_at.isoformat(),
-            "datasets_index_created": datasets_index_created.isoformat(),
-            "reporting_orgs_index_created": reporting_orgs_index_created.isoformat(),
-        },
+        metadata={"etag": observation.metadata["etag"]},
     )
 
 
