@@ -59,7 +59,7 @@ sources:
           - name: "2023"
             data_type: varchar
             description: >
-              Value for 2023. The table has one such column per year; only the
+              Value for 2023. The table has one such column per year, and only the
               years the unit tests read are declared.
           - name: "2024"
             data_type: varchar

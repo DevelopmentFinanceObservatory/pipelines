@@ -25,9 +25,12 @@ models:
             expression: >
               agency_code is null
               or exists (
-                  select 1 from {{ ref('dac_agency_codelist') }} as codelist
-                  where codelist.code = stg_dac_crs.agency_code
-                    and codelist.donor_code = stg_dac_crs.donor_code
+                  select 1 from (
+                      select donor_code as codelist_donor_code, code as codelist_code
+                      from {{ ref('dac_agency_codelist') }}
+                  ) as codelist
+                  where codelist.codelist_code = agency_code
+                    and codelist.codelist_donor_code = donor_code
               )
     columns:
       - name: year

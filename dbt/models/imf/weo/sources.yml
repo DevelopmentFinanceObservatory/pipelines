@@ -6,7 +6,7 @@ sources:
     tables:
       - name: raw_weo
         description: >
-          WEO data as imf-reader returns it. Only the columns consumed by stg_weo are declared.
+          WEO data as imf-reader returns it. Only the columns the project reads are declared.
         config:
           meta:
             dagster:
@@ -66,6 +66,9 @@ sources:
             description: >
               Last year of reported data for the area and indicator, in the same
               year convention as TIME_PERIOD. Later years are IMF estimates.
+          - name: PRIMARY_DOMESTIC_CURRENCY
+            data_type: varchar
+            description: Name of the area's domestic currency
       - name: raw_landing_metadata
         description: When the data in raw_weo was downloaded and released
         config:

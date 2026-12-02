@@ -1,9 +1,4 @@
-{#
-    Creates each of the project's source tables with no rows, taking its columns
-    and types from sources.yml, so that every model can build with `--empty` in CI.
-    A table that already exists is left as it is, since the default DUCKDB_PATH
-    holds a developer's landed raw tables.
-#}
+{#- Leaves existing tables alone, since DUCKDB_PATH may hold landed raw tables. -#}
 {% macro create_empty_sources() %}
     {%- if target.type != "duckdb" -%}
         {{ exceptions.raise_compiler_error("create_empty_sources runs only on DuckDB, not " ~ target.type) }}

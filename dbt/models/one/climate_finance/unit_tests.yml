@@ -1,13 +1,15 @@
 unit_tests:
-  - name: stg_spending_drops_provided_rows_with_no_provider
+  - name: stg_spending_drops_unattributed_and_providerless_provided_rows
     model: stg_climate_finance_spending
     description: >
-      A provided row with no provider is attributed value no developed provider
-      takes, so it is dropped.
+      A provided row with a Bi_Multi code other than 2 repeats figures the
+      received rows hold, and one with no provider is attributed value no
+      developed provider takes, so both are dropped.
     given:
       - input: source('one_climate_finance', 'raw_climate_finance_spending')
         rows:
           - {family: provided, year: 2022, provider_code: 3, recipient_code: 55, bi_multi: 2, value: 20}
+          - {family: provided, year: 2022, provider_code: 3, recipient_code: 55, bi_multi: 1, value: 30}
           - {family: provided, year: 2022, provider_code: null, recipient_code: 55, bi_multi: 2, value: 40}
     expect:
       rows:
@@ -44,13 +46,16 @@ unit_tests:
         - {recipient_code: "9998", climate_usd: 10}
         - {recipient_code: "55", climate_usd: 20}
 
-  - name: stg_btr_totals_drop_rows_with_no_face_value
+  - name: stg_btr_totals_drop_rows_with_no_status_or_face_value
     model: stg_climate_finance_btr_totals
-    description: A row with no face value has no figure to publish, so it is dropped.
+    description: >
+      A row with no status has no flow to publish under, and one with no face
+      value has no figure to publish, so both are dropped.
     given:
       - input: source('one_climate_finance', 'raw_climate_finance_btr_totals')
         rows:
           - {party: DNK, provider_code: 3, year: 2022, status: committed, funding: oda, face_usd_at_dac: 10}
+          - {party: DNK, provider_code: 3, year: 2022, status: null, funding: oda, face_usd_at_dac: 20}
           - {party: DNK, provider_code: 3, year: 2022, status: disbursed, funding: oda, face_usd_at_dac: null}
     expect:
       rows:

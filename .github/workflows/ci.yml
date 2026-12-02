@@ -115,8 +115,7 @@ jobs:
         with:
           files: ./coverage.xml
 
-  # Builds every dbt model on empty source tables, then materializes every dbt
-  # model through Dagster in the row-count test.
+  # Builds the dbt models, then materializes them through Dagster in the row-count test.
   dbt-build:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
@@ -150,7 +149,7 @@ jobs:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: uv run dg check defs
 
-      # Dagster's dbt build skips these, since it runs only tests attached to its assets.
+      # The only place these run at error severity.
       - name: Run dbt macro tests
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
@@ -159,23 +158,23 @@ jobs:
           --select "path:tests/test_*"
           --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
 
-      # Seeds load in full even under --empty, so their tests run at error on real rows.
-      - name: Build dbt seeds
+      # Models fed only by seeds build on real rows, so their tests and the seeds' run at error.
+      - name: Build dbt seeds and the models fed only by seeds
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: >-
           uv run dbt build --project-dir dbt/ --profiles-dir dbt/
-          --select resource_type:seed --indirect-selection cautious
+          --select "resource_type:seed+" --exclude "source:*+"
 
       # Source tables take their columns and types from sources.yml. With no rows,
-      # data tests run at warn and fail only on SQL that errors; unit tests bring their own rows.
+      # data tests run at warn and fail only on SQL that errors. Unit tests bring their own rows.
       - name: Build dbt models on empty sources
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: |
           uv run dbt run-operation create_empty_sources --project-dir dbt/ --profiles-dir dbt/
           uv run dbt build --project-dir dbt/ --profiles-dir dbt/ --empty \
-            --exclude resource_type:seed --vars '{data_test_severity: warn}'
+            --vars '{data_test_severity: warn}'
 
       - name: Run the row-count test
         run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term tests/defs/dbt_ingest/test_defs.py
