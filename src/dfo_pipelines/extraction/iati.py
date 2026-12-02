@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import IO
 
 import httpx
 import pyarrow as pa
@@ -85,19 +86,9 @@ def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> LandedS
         zipfile.BadZipFile: If the download is not a whole zip, or an entry fails
             its CRC32 check.
     """
-    with tempfile.TemporaryFile() as download:
-        with client.stream(
-            "GET", TABLES_ZIP_URL, headers={"If-Match": etag}
-        ) as response:
-            if response.status_code == httpx.codes.PRECONDITION_FAILED:
-                raise TablesZipChangedError(
-                    f"IATI Tables zip is no longer at ETag {etag}: observe it again"
-                )
-            response.raise_for_status()
-            for chunk in response.iter_bytes():
-                download.write(chunk)
-
-        with zipfile.ZipFile(download) as archive:
+    with tempfile.TemporaryFile() as zip_file:
+        _download_zip(client, etag=etag, zip_file=zip_file)
+        with zipfile.ZipFile(zip_file) as archive:
             for table in TABLES:
                 entry = archive.getinfo(f"iati/{table}.csv")
                 _land_entry(archive, entry, path=directory / f"{table}.parquet")
@@ -149,6 +140,22 @@ def _with_http_headers_as_text(value: object) -> object:
         else _with_http_headers_as_text(item)
         for key, item in value.items()
     }
+
+
+def _download_zip(client: httpx.Client, *, etag: str, zip_file: IO[bytes]) -> None:
+    """Stream the zip at `etag` into `zip_file`
+
+    Raises:
+        TablesZipChangedError: If the zip's ETag is not `etag`.
+    """
+    with client.stream("GET", TABLES_ZIP_URL, headers={"If-Match": etag}) as response:
+        if response.status_code == httpx.codes.PRECONDITION_FAILED:
+            raise TablesZipChangedError(
+                f"IATI Tables zip is no longer at ETag {etag}: observe it again"
+            )
+        response.raise_for_status()
+        for chunk in response.iter_bytes():
+            zip_file.write(chunk)
 
 
 def _land_entry(
