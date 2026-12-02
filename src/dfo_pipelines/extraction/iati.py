@@ -39,7 +39,7 @@ TABLES = (
     "relatedactivity",
 )
 
-# Each block is one row group; 16 MiB keeps a full landing under 1.5 GB of memory.
+# Each block is one row group; at 16 MiB a full landing peaks near 1.5 GB of memory.
 CSV_BLOCK_SIZE = 16 << 20
 
 
