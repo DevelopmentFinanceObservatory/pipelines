@@ -17,6 +17,7 @@ from dfo_pipelines.defs.dfo.skills.assets import (
     MAX_FILE_BYTES,
     MAX_PATH_CHARACTERS,
     MAX_REFERENCES,
+    _reference_dcid_suffix,
     dfo_skills_dc_export,
     dfo_skills_landing,
     dfo_skills_source,
@@ -710,6 +711,14 @@ def test_dc_export_exports_a_nested_reference(tmp_path: Path) -> None:
     assert 'Node: dcid:skill/example-skill/sub/a\nname: "references/sub/a.md"' in nodes
     assert "agentSkillReferences: dcid:skill/example-skill/sub/a" in nodes
     assert meta(result, "reference_count", dg.IntMetadataValue).value == 1
+
+
+def test_reference_dcid_suffix_reads_a_gcs_path() -> None:
+    """Test a reference in a gs:// landing store gets the same suffix as a local one"""
+    skill_path = UPath("gs://bucket/landing/skills/example-skill")
+    reference_path = skill_path / "references" / "a.md"
+
+    assert _reference_dcid_suffix(skill_path, reference_path) == "a"
 
 
 def test_dc_export_disambiguates_references_sharing_a_stem(tmp_path: Path) -> None:

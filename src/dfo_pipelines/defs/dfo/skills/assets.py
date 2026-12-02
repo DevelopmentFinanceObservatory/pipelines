@@ -329,8 +329,9 @@ def _reference_dcid_suffix(skill_path: UPath, reference_path: UPath) -> str:
     The whole path is used so `references/a/x.md` and `references/b/x.md` get
     distinct suffixes.
     """
-    relative = reference_path.relative_to(skill_path / "references").with_suffix("")
-    suffix = relative.as_posix()
+    relative = reference_path.relative_to(skill_path / "references")
+    # A relative GCSPath has an empty name, so `with_suffix` raises on it
+    suffix = relative.as_posix().removesuffix(".md")
     for segment in suffix.split("/"):
         if not _DCID_SEGMENT_PATTERN.fullmatch(segment):
             raise RuntimeError(
