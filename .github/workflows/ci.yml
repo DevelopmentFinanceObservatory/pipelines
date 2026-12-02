@@ -159,8 +159,7 @@ jobs:
           --select "path:tests/test_*"
           --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
 
-      # Dagster's dbt build leaves out unit tests, which read their inputs'
-      # columns from the warehouse, so the models are built here with no rows.
+      # Unit tests read their inputs' columns, so the models are built first with no rows.
       - name: Run dbt unit tests
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
