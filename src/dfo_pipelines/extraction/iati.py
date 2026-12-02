@@ -24,7 +24,7 @@ TABLES_ZIP_URL = "https://data.tables.iatistandard.org/iati_csv.zip"
 DATASETS_INDEX_URL = "https://bulk-data.iatistandard.org/datasets-minimal"
 REPORTING_ORGS_INDEX_URL = "https://bulk-data.iatistandard.org/reporting-orgs"
 
-# The tables landed, by the stem of their CSV in the zip's `iati/` folder.
+# The tables to land, by the stem of their CSV in the zip's `iati/` folder.
 TABLES = (
     "metadata",
     "activity",
