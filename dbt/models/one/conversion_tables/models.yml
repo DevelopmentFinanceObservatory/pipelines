@@ -601,11 +601,11 @@ models:
           description: >
             The loader refuses a whole table for one value that is zero,
             negative or not finite, so a rate or deflator that comes out so
-            (a donor-year whose rounded constant-price amount is zero or has
-            the opposite sign) fails the build here, and stops only this
-            table's export.
+            (a donor-year whose current-price amount is zero or has the
+            opposite sign to its constant-price amount) fails the build here,
+            and stops only this table's export.
           arguments:
-            expression: "value > 0 and isfinite(value)"
+            expression: "value > 0 and {{ 'not is_inf(value) and not is_nan(value)' if target.type == 'bigquery' else 'isfinite(value)' }}"
     columns: &table_observation_columns
       - name: variable
         data_type: string

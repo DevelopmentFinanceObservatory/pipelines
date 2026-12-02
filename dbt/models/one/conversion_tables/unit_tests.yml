@@ -251,6 +251,24 @@ unit_tests:
         - {entity: "dcid:DACCountriesTotal", year: 2023, deflator: 50.0}
         - {entity: "dcid:DACCountriesTotal", year: 2024, deflator: 100.0}
 
+  - name: a_zero_base_year_deflator_gives_null_deflators
+    model: int_conversion_tables_dac_deflators
+    description: >
+      A series cannot be rebased to a zero base year, so each of its years is
+      null and fails the deflator's not_null test.
+    overrides:
+      vars:
+        conversion_tables_deflator_base_year: 2024
+    given:
+      - input: ref('int_conversion_tables_dac_deflators_unrebased')
+        rows:
+          - {entity: "dcid:country/GBR", year: 2023, deflator: 90.0, is_estimate: false}
+          - {entity: "dcid:country/GBR", year: 2024, deflator: 0.0, is_estimate: false}
+    expect:
+      rows:
+        - {entity: "dcid:country/GBR", year: 2023, deflator: null}
+        - {entity: "dcid:country/GBR", year: 2024, deflator: null}
+
   - name: a_projected_base_year_makes_every_rebased_year_an_estimate
     model: int_conversion_tables_imf_deflators
     description: >
