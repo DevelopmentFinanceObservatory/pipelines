@@ -126,7 +126,6 @@ one_climate_finance_raw_tables = build_raw_table_assets(
         )
         for stem in EXPORT_TABLES
     ],
-    metadata_table="raw_climate_finance_metadata",
 )
 
 

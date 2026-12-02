@@ -6,7 +6,7 @@ unit_tests:
         rows:
           - {observation_about: "dcid:country/KEN", concept_code: NGDPD, time_period: 2024, obs_value: 1.5, scale_code: 1000000000, last_actual_year: 2024}
           - {observation_about: "dcid:country/KEN", concept_code: NGSD_NGDP, time_period: 2024, obs_value: 25.3, scale_code: 1, last_actual_year: 2024}
-      - input: source('imf_weo', 'raw_weo_metadata')
+      - input: source('imf_weo', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-04-20 09:00:00+00", source_release_date: "2026-04-14"}
     expect:
@@ -21,7 +21,7 @@ unit_tests:
         rows:
           - {observation_about: "dcid:country/KEN", concept_code: NGDPD, time_period: 2024, obs_value: 1, scale_code: 1, last_actual_year: 2024}
           - {observation_about: "dcid:country/KEN", concept_code: NGDPD, time_period: 2025, obs_value: 1, scale_code: 1, last_actual_year: 2024}
-      - input: source('imf_weo', 'raw_weo_metadata')
+      - input: source('imf_weo', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-04-20 09:00:00+00", source_release_date: "2026-04-14"}
     expect:
@@ -41,7 +41,7 @@ unit_tests:
           - {observation_about: "dcid:country/GBR", concept_code: NGDPD, time_period: 2024, obs_value: 1, scale_code: 1, last_actual_year: 2025}
           - {observation_about: "dcid:country/KEN", concept_code: PPPGDP, time_period: 2025, obs_value: 1, scale_code: 1, last_actual_year: null}
           - {observation_about: "dcid:country/KEN", concept_code: PPPPC, time_period: 2024, obs_value: 1, scale_code: 1, last_actual_year: null}
-      - input: source('imf_weo', 'raw_weo_metadata')
+      - input: source('imf_weo', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-04-20 09:00:00+00", source_release_date: "2026-04-14"}
     expect:
@@ -63,7 +63,7 @@ unit_tests:
           - {observation_about: "dcid:IMFWorld", concept_code: NGDPD, time_period: 2026, obs_value: 1, scale_code: 1, last_actual_year: null}
           - {observation_about: "dcid:IMFWorld", concept_code: PPPGDP, time_period: 2026, obs_value: 1, scale_code: 1, last_actual_year: null}
           - {observation_about: "dcid:EuroArea", concept_code: NGDPD, time_period: 2025, obs_value: 1, scale_code: 1, last_actual_year: 2024}
-      - input: source('imf_weo', 'raw_weo_metadata')
+      - input: source('imf_weo', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-04-20 09:00:00+00", source_release_date: "2026-04-14"}
     expect:
@@ -247,7 +247,7 @@ unit_tests:
     model: dc_weo_provenance
     description: An April release is followed in October, and October by April.
     given:
-      - input: source('imf_weo', 'raw_weo_metadata')
+      - input: source('imf_weo', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-04-20 09:00:00+00", source_release_date: "2026-04-14"}
       - input: ref('dc_weo_observations')
@@ -264,7 +264,7 @@ unit_tests:
   - name: provenance_expects_april_after_an_october_release
     model: dc_weo_provenance
     given:
-      - input: source('imf_weo', 'raw_weo_metadata')
+      - input: source('imf_weo', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2025-10-20 09:00:00+00", source_release_date: "2025-10-14"}
       - input: ref('dc_weo_observations')

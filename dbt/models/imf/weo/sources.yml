@@ -66,12 +66,12 @@ sources:
             description: >
               Last year of reported data for the area and indicator, in the same
               year convention as TIME_PERIOD. Later years are IMF estimates.
-      - name: raw_weo_metadata
+      - name: raw_landing_metadata
         description: When the data in raw_weo was downloaded and released
         config:
           meta:
             dagster:
-              asset_key: ["imf_weo_raw_metadata"]
+              asset_key: ["imf_weo_raw_landing_metadata"]
         data_tests:
           - dbt_expectations.expect_table_row_count_to_equal:
               name: exactly_one_weo_metadata_row

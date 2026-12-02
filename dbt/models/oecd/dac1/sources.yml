@@ -47,14 +47,14 @@ sources:
           - name: Value
             data_type: double
             description: Amount in millions of the amount type's currency
-      - name: raw_dac1_metadata
+      - name: raw_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
           table.
         config:
           meta:
             dagster:
-              asset_key: ["oecd_dac1_raw_metadata"]
+              asset_key: ["oecd_dac1_raw_landing_metadata"]
         data_tests:
           - dbt_expectations.expect_table_row_count_to_equal:
               name: exactly_one_dac1_metadata_row

@@ -56,12 +56,12 @@ sources:
           - name: Series Name
             data_type: varchar
             description: Name of the indicator
-      - name: raw_ids_metadata
+      - name: raw_landing_metadata
         description: When the data in raw_ids was downloaded and released
         config:
           meta:
             dagster:
-              asset_key: ["world_bank_ids_raw_metadata"]
+              asset_key: ["world_bank_ids_raw_landing_metadata"]
         data_tests:
           - dbt_expectations.expect_table_row_count_to_equal:
               name: exactly_one_ids_metadata_row
