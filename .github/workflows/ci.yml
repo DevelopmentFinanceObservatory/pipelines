@@ -116,7 +116,7 @@ jobs:
           files: ./coverage.xml
 
   # The row-count test materializes every dbt model through Dagster, running
-  # their data, source, singular and unit tests: CI's only dbt build.
+  # their data, source and singular tests.
   dbt-build:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
@@ -158,6 +158,17 @@ jobs:
           uv run dbt test --project-dir dbt/ --profiles-dir dbt/
           --select "path:tests/test_*"
           --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
+
+      # Dagster's dbt build leaves out unit tests, which read their inputs'
+      # columns from the warehouse, so the models are built here with no rows.
+      - name: Run dbt unit tests
+        env:
+          DUCKDB_PATH: /tmp/ci.duckdb
+        run: |
+          uv run python -c "import duckdb, os, pathlib; duckdb.connect(os.environ['DUCKDB_PATH']).execute(pathlib.Path('scripts/load_ci_fixtures.sql').read_text())"
+          uv run dbt build --project-dir dbt/ --profiles-dir dbt/ --empty --resource-type seed --resource-type model
+          uv run dbt test --project-dir dbt/ --profiles-dir dbt/ --select "test_type:unit" \
+            --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
 
       - name: Run the row-count test
         run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term tests/defs/dbt_ingest/test_defs.py

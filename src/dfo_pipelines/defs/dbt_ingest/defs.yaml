@@ -4,6 +4,11 @@ template_vars_module: .template_vars
 
 attributes:
   project: '{{ context.project_root }}/dbt'
+  # A failing unit test would skip its model and everything downstream; CI runs them.
+  cli_args:
+    - build
+    - --exclude-resource-type
+    - unit_test
   include_metadata:
     - row_count
   translation:
