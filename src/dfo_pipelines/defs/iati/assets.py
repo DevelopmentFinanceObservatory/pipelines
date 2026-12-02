@@ -19,7 +19,6 @@ from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
 
 @dg.observable_source_asset(
     group_name="iati",
-    # Hourly, so a new zip lands long before Tables replaces it the next day.
     automation_condition=dg.AutomationCondition.on_cron("@hourly"),
 )
 def iati_source() -> dg.ObserveResult:
@@ -38,7 +37,6 @@ def iati_source() -> dg.ObserveResult:
 def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
     """Write the tables of the snapshot the observation saw, then the Bulk Data
     Service indexes, to `directory`"""
-    # Bounds each wait for the server, not a whole download.
     with httpx.Client(follow_redirects=True, timeout=300) as client:
         data_dump_updated_at = fetch_tables(
             client, etag=observation.metadata["etag"], directory=directory

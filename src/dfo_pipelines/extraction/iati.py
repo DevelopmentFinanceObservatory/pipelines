@@ -73,7 +73,7 @@ def fetch_tables(client: httpx.Client, *, etag: str, directory: UPath) -> dateti
         with zipfile.ZipFile(zip_file) as archive:
             for table in TABLES:
                 entry = archive.getinfo(f"iati/{table}.csv")
-                _write_csv_as_parquet(
+                _write_zipped_csv_as_parquet(
                     archive, entry, path=directory / f"{table}.parquet"
                 )
     return _read_data_dump_time(directory)
@@ -107,7 +107,7 @@ def _download_zip(client: httpx.Client, *, etag: str, zip_file: IO[bytes]) -> No
             zip_file.write(chunk)
 
 
-def _write_csv_as_parquet(
+def _write_zipped_csv_as_parquet(
     archive: zipfile.ZipFile, entry: zipfile.ZipInfo, *, path: UPath
 ) -> None:
     """Stream a CSV entry into an all-string parquet file at `path`"""
