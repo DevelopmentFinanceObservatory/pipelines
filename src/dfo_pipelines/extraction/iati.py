@@ -79,12 +79,9 @@ def fetch_tables(client: httpx.Client, *, etag: str, directory: UPath) -> dateti
     return _read_data_dump_time(directory)
 
 
-def fetch_index(
-    client: httpx.Client, url: str, directory: UPath, *, name: str
-) -> datetime:
+def fetch_index(client: httpx.Client, url: str, directory: UPath, *, name: str) -> None:
     """Write the Bulk Data Service index at `url` to `<name>.json` in `directory` as
-    published, and its list under `name` to `<name>.parquet`, one row per entry,
-    and return when the index was created
+    published, and its list under `name` to `<name>.parquet`, one row per entry
 
     Raises:
         pyarrow.ArrowInvalid: If a field's values have no one type across the list.
@@ -96,7 +93,6 @@ def fetch_index(
     entries = pa.Table.from_pylist(index[name])
     with (directory / f"{name}.parquet").open("wb") as landed:
         pq.write_table(entries, landed)
-    return datetime.fromisoformat(index["index_created"]).astimezone(UTC)
 
 
 def _download_zip(client: httpx.Client, *, etag: str, zip_file: IO[bytes]) -> None:

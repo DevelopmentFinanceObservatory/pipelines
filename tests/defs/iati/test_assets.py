@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -29,10 +29,6 @@ from tests.helpers import (
 )
 
 ETAG = '"zip-etag"'
-INDEX_CREATED = {
-    DATASETS_INDEX_URL: datetime(2026, 12, 2, 8, 51, 41, tzinfo=UTC),
-    REPORTING_ORGS_INDEX_URL: datetime(2026, 12, 2, 9, 5, 0, tzinfo=UTC),
-}
 
 
 def _observe() -> dg.ObserveResult:
@@ -71,14 +67,13 @@ def _fetch_index(*, empty: str | None = None):
     """A stand-in for `fetch_index` writing a one-entry list, or none for the index
     at the `empty` URL"""
 
-    def fetch_index(client, url: str, directory: UPath, *, name: str) -> datetime:
+    def fetch_index(client, url: str, directory: UPath, *, name: str) -> None:
         entries = [] if url == empty else ["entry"]
         (directory / f"{name}.json").write_text(json.dumps({name: entries}))
         pq.write_table(
             pa.table({"id": pa.array(entries, pa.string())}),
             directory / f"{name}.parquet",
         )
-        return INDEX_CREATED[url]
 
     return fetch_index
 
@@ -125,7 +120,7 @@ def test_source_observes_the_zips_etag() -> None:
 
 def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) -> None:
     """Test the landing pins the tables to the observed ETag, writes every declared
-    file, and records the three release dates and the landed ETag in its metadata"""
+    file, and records the tables' release date and the landed ETag in its metadata"""
     result, etags = _materialize(tmp_path)
 
     directory = landed_directory(result)
@@ -142,18 +137,8 @@ def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) ->
         ]
     )
     assert check_outcomes(result) == {"files_not_empty": True}
-    recorded = read_extraction_metadata(
-        UPath(directory),
-        release_names=("tables", "datasets_index", "reporting_orgs_index"),
-    )
-    assert {
-        name: release_date.isoformat()
-        for name, release_date in recorded.release_dates.items()
-    } == {
-        "tables": "2026-12-01",
-        "datasets_index": "2026-12-02",
-        "reporting_orgs_index": "2026-12-02",
-    }
+    recorded = read_extraction_metadata(UPath(directory), release_names=("source",))
+    assert recorded.release_dates == {"source": date(2026, 12, 1)}
     assert metadata["etag"] == dg.TextMetadataValue(ETAG)
 
 

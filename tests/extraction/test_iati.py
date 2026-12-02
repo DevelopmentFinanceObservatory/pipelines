@@ -151,26 +151,25 @@ def test_fetch_tables_raises_on_a_crc_mismatch(tmp_path: Path) -> None:
 
 def _fetch_published_index(
     directory: Path, published: bytes, *, name: str = "datasets"
-) -> datetime:
+) -> None:
     transport = httpx.MockTransport(
         lambda request: httpx.Response(200, content=published)
     )
     with httpx.Client(transport=transport) as client:
-        return fetch_index(client, DATASETS_INDEX_URL, UPath(directory), name=name)
+        fetch_index(client, DATASETS_INDEX_URL, UPath(directory), name=name)
 
 
 def test_fetch_index_writes_the_index_as_published(tmp_path: Path) -> None:
-    """Test the index's bytes are written unchanged and its creation time returned"""
+    """Test the index's bytes are written unchanged"""
     published = (
         b'{"datasets": [{"short_name": "a"}],\n'
         b' "index_created": "2026-12-02 08:51:41+00:00",'
         b' "index_created_unix_timestamp": 1796201501}'
     )
 
-    index_created = _fetch_published_index(tmp_path, published)
+    _fetch_published_index(tmp_path, published)
 
     assert (tmp_path / "datasets.json").read_bytes() == published
-    assert index_created == datetime(2026, 12, 2, 8, 51, 41, tzinfo=UTC)
 
 
 def test_fetch_index_writes_its_list_as_parquet_in_published_types(
@@ -200,16 +199,3 @@ def test_fetch_index_writes_its_list_as_parquet_in_published_types(
         [("content_length", pa.int64()), ("hash", pa.string())]
     )
     assert landed.to_pylist() == entries
-
-
-def test_fetch_index_returns_the_creation_time_in_utc(tmp_path: Path) -> None:
-    """Test a creation time with another offset is returned as UTC, on the UTC
-    date"""
-    published = json.dumps(
-        {"datasets": [], "index_created": "2026-12-02 01:30:00+05:00"}
-    ).encode()
-
-    index_created = _fetch_published_index(tmp_path, published)
-
-    assert index_created == datetime(2026, 12, 1, 20, 30, tzinfo=UTC)
-    assert index_created.tzinfo == UTC

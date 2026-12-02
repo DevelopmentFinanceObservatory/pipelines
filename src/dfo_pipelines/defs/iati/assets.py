@@ -41,18 +41,10 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
         data_dump_updated_at = fetch_tables(
             client, etag=observation.metadata["etag"], directory=directory
         )
-        datasets_index_created = fetch_index(
-            client, DATASETS_INDEX_URL, directory, name="datasets"
-        )
-        reporting_orgs_index_created = fetch_index(
-            client, REPORTING_ORGS_INDEX_URL, directory, name="reporting_orgs"
-        )
+        fetch_index(client, DATASETS_INDEX_URL, directory, name="datasets")
+        fetch_index(client, REPORTING_ORGS_INDEX_URL, directory, name="reporting_orgs")
     return FetchedRelease(
-        release_dates={
-            "tables": data_dump_updated_at.date(),
-            "datasets_index": datasets_index_created.date(),
-            "reporting_orgs_index": reporting_orgs_index_created.date(),
-        },
+        release_dates={"source": data_dump_updated_at.date()},
         metadata={"etag": observation.metadata["etag"]},
     )
 
