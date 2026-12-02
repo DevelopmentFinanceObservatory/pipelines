@@ -4,6 +4,11 @@ template_vars_module: .template_vars
 
 attributes:
   project: '{{ context.project_root }}/dbt'
+  # Unit tests run in CI, not in pipelines.
+  cli_args:
+    - build
+    - --exclude-resource-type
+    - unit_test
   include_metadata:
     - row_count
   translation:
