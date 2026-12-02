@@ -8,7 +8,7 @@ sources:
         description: >
           The DAC1 bulk file, one row per donor, part, aid type, flow, amount
           type and year, loaded by oecd_dac1_raw_table with the donor and part
-          columns renamed. Only the columns stg_dac1 consumes are declared.
+          columns renamed.
         config:
           meta:
             dagster:

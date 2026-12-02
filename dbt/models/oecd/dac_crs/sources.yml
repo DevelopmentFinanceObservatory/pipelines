@@ -6,8 +6,7 @@ sources:
     tables:
       - name: raw_dac_crs
         description: >
-          Bulk CRS microdata as downloaded from the OECD, loaded verbatim. Only the
-          columns consumed by stg_dac_crs are declared; the bulk file carries ~100.
+          Bulk CRS microdata as downloaded from the OECD, loaded verbatim.
         config:
           meta:
             dagster:

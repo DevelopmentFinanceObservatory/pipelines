@@ -6,7 +6,7 @@ sources:
     tables:
       - name: raw_weo
         description: >
-          WEO data as imf-reader returns it. Only the columns the project reads are declared.
+          WEO data as imf-reader returns it.
         config:
           meta:
             dagster:

@@ -7,8 +7,7 @@ sources:
       - name: raw_imputed_multilateral_sectors
         description: >
           Imputed multilateral spending by purpose, one row per provider, recipient,
-          channel, sector and year, loaded verbatim. Only the columns consumed by
-          stg_imputed_multilateral_sectors are declared. Currency and prices are
+          channel, sector and year, loaded verbatim. Currency and prices are
           validated by the asset that writes this table, because the source
           publishes USD at current prices only.
         config:
