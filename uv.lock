@@ -638,7 +638,7 @@ wheels = [
 
 [[package]]
 name = "datacommons-admin"
-version = "1.1.6"
+version = "1.1.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -647,14 +647,14 @@ dependencies = [
     { name = "google-cloud-storage" },
     { name = "pyopenssl" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/25/d1/668cbd9b9af99f67f357bbf2617235c8b2de9907d0b3ba2f214f73bb2a7b/datacommons_admin-1.1.6.tar.gz", hash = "sha256:9f1452042ddad68f8d46fc70806c16218254a1d94dcfb38f2feedacb8ab319d0", size = 19228, upload-time = "2026-10-02T07:38:10.194Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/89/34/1e68f259ab93fa08b2fe69617d181c644ec684ff228405ffcc80ea36a9a8/datacommons_admin-1.1.7.tar.gz", hash = "sha256:9b10ec1484f02a8df0336807787196d4f0dfcf2a89fc1da6d2847f0af3aa060e", size = 19244, upload-time = "2026-10-27T05:15:10.488Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2a/5e/7469bcbedba0b6cb4e5d6eea700ca872a12db2063ebd1c09607d0a4c244e/datacommons_admin-1.1.6-py3-none-any.whl", hash = "sha256:cbea62f1901e725d97ec60cc451d5d27b72fb3c166b468ce171ab8ea644fa014", size = 32154, upload-time = "2026-10-02T07:38:09.234Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/0e/c0870166a6a5fcdc38fcfbe43a73ca5bb65e69dde5e27c9e6b2d25cfb720/datacommons_admin-1.1.7-py3-none-any.whl", hash = "sha256:71224e2dd067ee76636e14b3f6892c59a014cedaf969597ca3a1091a4fd1bb24", size = 32154, upload-time = "2026-10-27T05:15:09.496Z" },
 ]
 
 [[package]]
 name = "datacommons-db"
-version = "1.1.6"
+version = "1.1.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-cloud-spanner" },
@@ -662,9 +662,9 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "sqlalchemy-spanner" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d8/c9/3ba8e833967ac336ec084df22244af889ff5622d2eac90fd9170e6e3a4e9/datacommons_db-1.1.6.tar.gz", hash = "sha256:565c95fe99686f2cca3c8a40abd2959fe0ae3faabb7db3b88dfd0f640d1fddc1", size = 26619, upload-time = "2026-10-02T07:38:08.241Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c7/c8/eea8154c2f576bc5b8ef030abb06bdd20e7570c18719ec8dc52a51c546b1/datacommons_db-1.1.7.tar.gz", hash = "sha256:66978707e150beb1d515e1e458941689caf16f0893e832311dfc83fb88b9b9fa", size = 27601, upload-time = "2026-10-27T05:15:08.503Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6f/43/45210e7c25d9416fefa85673492c47b5081c84c6a2b2c0d2e6f4363f310d/datacommons_db-1.1.6-py3-none-any.whl", hash = "sha256:db715184f854501c474780a2191e4a5a1f77af68357f24cdaf9778f14749e436", size = 34622, upload-time = "2026-10-02T07:38:07.197Z" },
+    { url = "https://files.pythonhosted.org/packages/89/a8/2881b8b037e850abbdfec55dc837bd71a583047e2ec1d1f5a0c91e5b3040/datacommons_db-1.1.7-py3-none-any.whl", hash = "sha256:db7d2c2b63e64e23b5caaff807a011662ea1e0de9904dc949c0ee83853017cb6", size = 35972, upload-time = "2026-10-27T05:15:07.24Z" },
 ]
 
 [[package]]
@@ -850,7 +850,7 @@ wheels = [
 
 [[package]]
 name = "dcp-tools"
-version = "1.2.0"
+version = "1.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "datacommons-admin" },
@@ -860,9 +860,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4d/9e/c590ff9ca6ef71e1dcd57f1d2b89a07bde18f10b03077e68fcf5d0e9b3db/dcp_tools-1.2.0.tar.gz", hash = "sha256:aa33c778073702e1a13c426f4b4697eaa78db88ee8f6a657601e31ce04d17ab0", size = 52496, upload-time = "2026-10-26T16:07:39.873Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b0/3c/55b700e161ebf9fbc298dc32fc18f65849662181f94314cc26f31b15e702/dcp_tools-1.2.1.tar.gz", hash = "sha256:c1a462acf0eed0979155cbfe0511adf031de56711e521b13c2da6bfc6f5a5d9a", size = 52531, upload-time = "2026-12-02T11:17:54.996Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/23/16/aaf8d97a3398fcf9d32930642e1e00f8f2ff9c801cf60e8a6b26817e35d8/dcp_tools-1.2.0-py3-none-any.whl", hash = "sha256:b9e4d1e96d02422bb8a9cdb93e5e339282309be316a3d53ee91e7c2dfdf9d6ac", size = 63264, upload-time = "2026-10-26T16:07:38.838Z" },
+    { url = "https://files.pythonhosted.org/packages/80/21/086660195d9164b9d0a010f4832a3ed3de20bd1948cec1d6dc3b20c90945/dcp_tools-1.2.1-py3-none-any.whl", hash = "sha256:849e3ee2cdd4f4d2861760190f4d5963618fdd04b8c7a578b7ad4adf95050d4f", size = 63306, upload-time = "2026-12-02T11:17:54.043Z" },
 ]
 
 [[package]]
@@ -952,7 +952,7 @@ requires-dist = [
     { name = "dagster-duckdb", specifier = ">=0.29.10" },
     { name = "dbt-bigquery", specifier = ">=1.12.4" },
     { name = "dbt-duckdb", specifier = ">=1.10.1" },
-    { name = "dcp-tools", specifier = ">=1.2.0" },
+    { name = "dcp-tools", specifier = ">=1.2.1" },
     { name = "dfo-ontology", git = "https://github.com/DevelopmentFinanceObservatory/ontology?rev=56a4d77084ab15f0814bdaae1dc39d5d97ee6355" },
     { name = "gcsfs", specifier = ">=2026.6.0" },
     { name = "google-cloud-bigquery", extras = ["bqstorage"], specifier = ">=3.47.0" },
