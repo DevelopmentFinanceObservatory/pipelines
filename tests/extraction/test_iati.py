@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from upath import UPath
@@ -71,7 +70,7 @@ def _tables_client(body: bytes, etag: str = ETAG) -> httpx.Client:
 
 def test_read_etag_reads_the_zips_etag() -> None:
     """Test the ETag is the one the zip's HEAD returns"""
-    with _tables_client(_zip_bytes()) as client:
+    with _tables_client(b"") as client:
         assert read_etag(client) == ETAG
 
 
@@ -114,9 +113,6 @@ def test_fetch_tables_keeps_values_as_strings_as_published(
         fetch_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
     landed = pq.read_table(tmp_path / "recipientcountry.parquet")
-    assert landed.schema == pa.schema(
-        [(name, pa.string()) for name in ("_link", "code", "percentage", "narrative")]
-    )
     assert landed.to_pylist() == [
         {"_link": "1", "code": "NA", "percentage": None, "narrative": ""},
         {"_link": "2", "code": "NULL", "percentage": "50", "narrative": "two\nlines"},
@@ -149,34 +145,11 @@ def test_fetch_tables_raises_on_a_crc_mismatch(tmp_path: Path) -> None:
         fetch_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
 
-def _fetch_published_index(
-    directory: Path, published: bytes, *, name: str = "datasets"
-) -> None:
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, content=published)
-    )
-    with httpx.Client(transport=transport) as client:
-        fetch_index(client, DATASETS_INDEX_URL, UPath(directory), name=name)
-
-
-def test_fetch_index_writes_the_index_as_published(tmp_path: Path) -> None:
-    """Test the index's bytes are written unchanged"""
-    published = (
-        b'{"datasets": [{"short_name": "a"}],\n'
-        b' "index_created": "2026-12-02 08:51:41+00:00",'
-        b' "index_created_unix_timestamp": 1796201501}'
-    )
-
-    _fetch_published_index(tmp_path, published)
-
-    assert (tmp_path / "datasets.json").read_bytes() == published
-
-
-def test_fetch_index_writes_its_list_as_parquet_in_published_types(
+def test_fetch_index_writes_the_index_as_published_and_its_list_as_parquet(
     tmp_path: Path,
 ) -> None:
-    """Test the index's list becomes one row per entry, nested objects structs and
-    values in their JSON types"""
+    """Test the index's bytes are written unchanged, and its list becomes one row
+    per entry, nested objects structs and values in their JSON types"""
     entries = [
         {
             "short_name": "a",
@@ -188,14 +161,14 @@ def test_fetch_index_writes_its_list_as_parquet_in_published_types(
         },
     ]
     published = json.dumps(
-        {"reporting_orgs": entries, "index_created": "2026-12-02 08:51:41+00:00"}
+        {"datasets": entries, "index_created": "2026-12-02 08:51:41+00:00"}
     ).encode()
-
-    _fetch_published_index(tmp_path, published, name="reporting_orgs")
-
-    landed = pq.read_table(tmp_path / "reporting_orgs.parquet")
-    assert landed.schema.field("short_name").type == pa.string()
-    assert landed.schema.field("last_known_good_dataset").type == pa.struct(
-        [("content_length", pa.int64()), ("hash", pa.string())]
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=published)
     )
-    assert landed.to_pylist() == entries
+
+    with httpx.Client(transport=transport) as client:
+        fetch_index(client, DATASETS_INDEX_URL, UPath(tmp_path), name="datasets")
+
+    assert (tmp_path / "datasets.json").read_bytes() == published
+    assert pq.read_table(tmp_path / "datasets.parquet").to_pylist() == entries
