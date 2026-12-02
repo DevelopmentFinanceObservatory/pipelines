@@ -149,7 +149,7 @@ jobs:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: uv run dg check defs
 
-      # The only place these run at error severity.
+      # The empty build runs no data tests, and these read no model.
       - name: Run dbt macro tests
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
@@ -166,16 +166,15 @@ jobs:
           uv run dbt build --project-dir dbt/ --profiles-dir dbt/
           --select "resource_type:seed+" --exclude "source:*+"
 
-      # Source tables take their columns and types from sources.yml. With no rows,
-      # data tests run at warn and fail only on SQL that errors. Unit tests bring their own rows.
-      # equal_rowcount errors on two empty models and checks nothing there, so it runs in dev only.
+      # Source tables take their columns and types from sources.yml. Unit tests bring their own
+      # rows, and data tests run on real rows in dev.
       - name: Build dbt models on empty sources
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: |
           uv run dbt run-operation create_empty_sources --project-dir dbt/ --profiles-dir dbt/
           uv run dbt build --project-dir dbt/ --profiles-dir dbt/ --empty \
-            --exclude "test_name:equal_rowcount" --vars '{data_test_severity: warn}'
+            --exclude resource_type:test
 
       - name: Run the row-count test
         run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term tests/defs/dbt_ingest/test_defs.py

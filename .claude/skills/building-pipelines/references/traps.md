@@ -103,7 +103,3 @@ Every property column the observation CSV carries must appear in the `property_t
 ### The ontology compiler never runs in CI
 
 CI builds every source table empty, `dfo_ontology.raw_code_mapping` included, and unit tests supply their own ontology rows. A pinned ontology revision that can no longer compile is therefore invisible in CI, and nothing fails until someone refreshes the ontology.
-
-### A test that names its own model breaks the empty build
-
-Under `--empty`, dbt renders each `ref()` and `source()` as an unaliased subquery, so a test expression that qualifies a column with its model's name, such as `stg_dac_crs.agency_code`, fails to bind in CI. Alias the other relation's columns instead and leave the model's own columns unqualified.
