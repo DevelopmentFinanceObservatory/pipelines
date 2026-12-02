@@ -63,7 +63,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,12)
+        data_type: &double "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
         description: Amount as DAC2b reports it, in millions of US dollars
         data_tests:
           - not_null
@@ -116,7 +116,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,12)
+        data_type: *double
         description: Amount as DAC2b reports it, in millions of US dollars
         data_tests:
           - not_null
@@ -158,7 +158,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,12)
+        data_type: *double
         description: Amount in millions of current US dollars
         data_tests:
           - not_null
@@ -245,7 +245,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,6)
+        data_type: *double
         description: Amount in current US dollars rounded to cents
         data_tests:
           - not_null
@@ -378,7 +378,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,6)
+        data_type: *double
         description: Amount in US dollars
         data_tests:
           - not_null
@@ -442,7 +442,7 @@ models:
           next_source_release_date carries the exact month.
         data_tests:
           - not_null
-      - name: source_release_date
+      - name: imported_source_release_date
         data_type: string
         description: Date the OECD published the DAC2b release, as YYYY-MM-DD
         data_tests:
@@ -470,6 +470,14 @@ models:
         description: Latest year the observations cover, read from them, as an ISO 8601 year
         data_tests:
           - not_null
+      - name: partial_observation_date
+        data_type: string
+        description: Year the import holds only part of the source's data for, as an ISO 8601 year; null when no year is partial
+        data_tests:
+          - partial_year_matches_reporter_coverage:
+              arguments:
+                staged: ref('stg_dac2b')
+                reporter: donor_code
       - name: license_attribution
         data_type: string
         description: >

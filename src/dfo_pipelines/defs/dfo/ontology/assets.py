@@ -1,107 +1,116 @@
+import hashlib
 import shutil
-import subprocess
 import tempfile
-from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import dagster as dg
-from dagster_duckdb import DuckDBResource
 from dcp_tools import CustomDataManager
+from dfo_ontology.config import Config
 from upath import UPath
 
-from dfo_pipelines.data_commons.ingestion import ingest_bundle
-from dfo_pipelines.defs.automation import EAGER_WHEN_CHECKS_PASS
-from dfo_pipelines.defs.resources import (
-    KnowledgeGraphResource,
-    UPathFileStoreResource,
-)
+from dfo_pipelines.data_commons.export import export_manager
+from dfo_pipelines.data_commons.mcf import count_mcf_nodes
+from dfo_pipelines.extraction.metadata import FetchedRelease
+from dfo_pipelines.orchestration.automation import EAGER_WHEN_CHECKS_PASS
+from dfo_pipelines.orchestration.dc_export import export_directory_result
+from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
+from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
+from dfo_pipelines.orchestration.raw_tables import raw_table_result
+from dfo_pipelines.orchestration.subprocesses import run_logged
+from dfo_pipelines.resources.file_store import UPathFileStoreResource
+from dfo_pipelines.resources.warehouse import WarehouseResource
 
 IMPORT_NAME = "dfo_ontology"
 ONTOLOGY_MCF = "dfo.mcf"
 CODE_MAPPING_CSV = "codes.csv"
 COMPILE_REPORT = "report.txt"
+COMPILED_FILES = (ONTOLOGY_MCF, CODE_MAPPING_CSV, COMPILE_REPORT)
+# The Wikibase instance the ontology is compiled from
+BENCH = Config(bench="prod")
 
 
-def _mcf_node_lines(mcf_path: UPath) -> Iterator[str]:
-    """Every `Node: ` line in an MCF file, one per declared node"""
-    return (
-        line for line in mcf_path.read_text().splitlines() if line.startswith("Node: ")
+def _compile(directory: Path) -> None:
+    """Compile the ontology, code mapping and report into `directory`
+
+    Raises:
+        RuntimeError: If the compile fails or leaves out a file.
+    """
+    result = run_logged(
+        [
+            "dfo-ontology",
+            "compile",
+            "--bench",
+            BENCH.bench,
+            "--output",
+            str(directory / ONTOLOGY_MCF),
+        ]
     )
+    if result.returncode != 0:
+        raise RuntimeError(f"Compiling the DFO ontology failed:\n{result.stderr}")
+    missing = [name for name in COMPILED_FILES if not (directory / name).exists()]
+    if missing:
+        raise RuntimeError(f"The DFO ontology compiled without {', '.join(missing)}")
 
 
-def count_mcf_nodes(mcf_path: UPath) -> int:
-    """Count the nodes an MCF file declares."""
-    return sum(1 for _ in _mcf_node_lines(mcf_path))
+def _compiled_version(directory: Path) -> str:
+    """The sha256 of the compiled ontology and code mapping, leaving out the
+    report"""
+    digest = hashlib.sha256()
+    for name in (ONTOLOGY_MCF, CODE_MAPPING_CSV):
+        digest.update(hashlib.sha256((directory / name).read_bytes()).digest())
+    return digest.hexdigest()
 
 
-def mcf_node_dcids(mcf_path: UPath) -> set[str]:
-    """Every node dcid an MCF file declares, read from its `Node: ` lines"""
-    return {line.removeprefix("Node: ").strip() for line in _mcf_node_lines(mcf_path)}
-
-
-@dg.asset(
+@dg.observable_source_asset(
     group_name="dfo_ontology",
-    kinds={"file"},
-    check_specs=[
-        dg.AssetCheckSpec(
-            name="mcf_not_empty", asset="dfo_ontology_raw_directory", blocking=True
-        ),
-        dg.AssetCheckSpec(
-            name="csv_not_empty", asset="dfo_ontology_raw_directory", blocking=True
-        ),
-    ],
+    automation_condition=dg.AutomationCondition.on_cron("@daily"),
 )
-def dfo_ontology_raw_directory(
-    context: dg.AssetExecutionContext, raw_file_store: UPathFileStoreResource
-):
-    """Compiled DFO ontology MCF, code mapping and validation report"""
-    raw_directory = raw_file_store.build_date_partitioned_path("dfo/ontology")
-    raw_directory.mkdir(parents=True, exist_ok=True)
-
+def dfo_ontology_source() -> dg.ObserveResult:
+    """Observed hash of the ontology compiled from its Wikibase instance"""
     with tempfile.TemporaryDirectory() as staging_dir:
         staging_path = Path(staging_dir)
-        result = subprocess.run(
-            [
-                "dfo-ontology",
-                "compile",
-                "--bench",
-                "prod",
-                "--output",
-                str(staging_path / ONTOLOGY_MCF),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"Compiling the DFO ontology failed:\n{result.stderr}")
-        expected_files = [
-            staging_path / name
-            for name in (ONTOLOGY_MCF, CODE_MAPPING_CSV, COMPILE_REPORT)
-        ]
-        missing = [path.name for path in expected_files if not path.exists()]
-        if missing:
-            raise RuntimeError(
-                f"The DFO ontology compiled without {', '.join(missing)}"
-            )
-        for path in expected_files:
-            (raw_directory / path.name).write_bytes(path.read_bytes())
-
-    mcf_path = raw_directory / ONTOLOGY_MCF
-    file_size = mcf_path.stat().st_size
-    code_rows = len((raw_directory / CODE_MAPPING_CSV).read_text().splitlines()) - 1
-    context.log.info(f"Wrote the compiled DFO ontology to {raw_directory}")
-    return dg.MaterializeResult(
-        value=str(raw_directory),
+        _compile(staging_path)
+        version = _compiled_version(staging_path)
+    return dg.ObserveResult(
         metadata={
-            "dagster/uri": dg.MetadataValue.text(str(raw_directory)),
-            "node_count": dg.MetadataValue.int(count_mcf_nodes(mcf_path)),
+            "dagster/uri": dg.MetadataValue.text(BENCH.url),
+            "version": dg.MetadataValue.text(version),
         },
-        check_results=[
-            dg.AssetCheckResult(check_name="mcf_not_empty", passed=(file_size > 0)),
-            dg.AssetCheckResult(check_name="csv_not_empty", passed=(code_rows > 0)),
-        ],
+        data_version=dg.DataVersion(version),
     )
+
+
+def fetch_ontology(directory: UPath, observation: Observation) -> FetchedRelease:
+    """Write the compiled ontology, code mapping and report to `directory`
+
+    A compile that differs from the observed one is refused, so a change made
+    after the observation is never recorded under its version.
+    """
+    with tempfile.TemporaryDirectory() as staging_dir:
+        staging_path = Path(staging_dir)
+        _compile(staging_path)
+        if _compiled_version(staging_path) != observation.data_version:
+            raise RuntimeError(
+                f"{BENCH.site} changed after it was observed: observe it again"
+            )
+        for name in COMPILED_FILES:
+            (directory / name).write_bytes((staging_path / name).read_bytes())
+
+    return FetchedRelease(
+        release_dates={"source": datetime.now(UTC).date()},
+        metadata={},
+    )
+
+
+dfo_ontology_landing = build_landing_asset(
+    group="dfo_ontology",
+    source=dfo_ontology_source,
+    dataset="ontology",
+    title="Compiled DFO ontology",
+    files=COMPILED_FILES,
+    fetch=fetch_ontology,
+)
 
 
 @dg.asset(
@@ -117,31 +126,14 @@ def dfo_ontology_raw_directory(
     ],
 )
 def dfo_ontology_raw_code_mapping_table(
-    duckdb: DuckDBResource, dfo_ontology_raw_directory: str
+    warehouse: WarehouseResource, dfo_ontology_landing: str
 ) -> dg.MaterializeResult:
     """Raw DFO ontology code mapping database table"""
     schema = "dfo_ontology"
     table = "raw_code_mapping"
-    code_mapping = str(UPath(dfo_ontology_raw_directory) / CODE_MAPPING_CSV)
-    with duckdb.get_connection() as connection:
-        connection.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-        connection.execute(
-            f"CREATE OR REPLACE TABLE {schema}.{table} AS "
-            "SELECT * FROM read_csv(?, header = true, all_varchar = true)",
-            [code_mapping],
-        )
-        rows = (connection.sql(f"SELECT COUNT(*) FROM {schema}.{table}").fetchall())[0][
-            0
-        ]
-    return dg.MaterializeResult(
-        metadata={
-            "dagster/table_name": dg.MetadataValue.text(f"{schema}.{table}"),
-            "dagster/row_count": dg.MetadataValue.int(rows),
-        },
-        check_results=[
-            dg.AssetCheckResult(check_name="table_not_empty", passed=(rows > 0))
-        ],
-    )
+    code_mapping = str(UPath(dfo_ontology_landing) / CODE_MAPPING_CSV)
+    rows = warehouse.load_csv_as_strings(path=code_mapping, schema=schema, table=table)
+    return raw_table_result(f"{schema}.{table}", rows)
 
 
 @dg.asset(
@@ -151,11 +143,9 @@ def dfo_ontology_raw_code_mapping_table(
 def dfo_ontology_dc_export(
     context: dg.AssetExecutionContext,
     export_file_store: UPathFileStoreResource,
-    dfo_ontology_raw_directory: str,
+    dfo_ontology_landing: str,
 ) -> dg.MaterializeResult:
     """Data Commons export for the DFO ontology"""
-    out_dir = export_file_store.build_date_partitioned_path(IMPORT_NAME)
-
     manager = CustomDataManager()
     manager.set_import_name(IMPORT_NAME)
 
@@ -176,44 +166,24 @@ def dfo_ontology_dc_export(
         license_type="dcid:DFOCiteAndLicense",
     )
     manager.add_mcf_file(file_name="*.mcf", provenance=provenance_dcid)
-    manager.export_all(str(out_dir), validate_data=True)
-    shutil.copyfileobj(
-        (UPath(dfo_ontology_raw_directory) / ONTOLOGY_MCF).open("rb"),
-        (out_dir / ONTOLOGY_MCF).open("wb"),
-    )
-    context.log.info(f"Exported the DFO ontology to {out_dir}")
-    return dg.MaterializeResult(
-        value=str(out_dir),
-        metadata={
-            "dagster/uri": dg.MetadataValue.text(str(out_dir)),
-            "import_name": dg.MetadataValue.text(IMPORT_NAME),
-            "node_count": dg.MetadataValue.int(count_mcf_nodes(out_dir / ONTOLOGY_MCF)),
-        },
-    )
-
-
-# TODO: Make this eager in a single-slot pool once the ingestion step can wait for
-# the workflow to finish: https://github.com/ONEcampaign/dcp-tools/issues/109
-@dg.asset(group_name="dfo_ontology", kinds={"gcs"})
-def dfo_ontology_dc_ingestion(
-    context: dg.AssetExecutionContext,
-    knowledge_graph: KnowledgeGraphResource,
-    dfo_ontology_dc_export: str,
-) -> dg.MaterializeResult:
-    """DFO ontology bundle ingested into the Data Commons knowledge graph
-
-    Materialized by hand only: an ingestion rewrites the shared graph and runs
-    for as long as it takes after the workflow is started.
-    """
-    destination = ingest_bundle(
-        UPath(dfo_ontology_dc_export),
-        import_name=IMPORT_NAME,
-        settings=knowledge_graph.settings,
+    with export_file_store.write_once_directory(
+        IMPORT_NAME,
+        created_at=datetime.now(UTC),
+        run_id=context.run.run_id,
         log=context.log,
-    )
-    return dg.MaterializeResult(
-        metadata={
-            "dagster/uri": dg.MetadataValue.text(destination),
-            "import_name": dg.MetadataValue.text(IMPORT_NAME),
-        },
-    )
+    ) as out_dir:
+        export_manager(manager, out_dir, validate_data=True)
+        with (
+            (UPath(dfo_ontology_landing) / ONTOLOGY_MCF).open("rb") as source,
+            (out_dir / ONTOLOGY_MCF).open("wb") as destination,
+        ):
+            shutil.copyfileobj(source, destination)
+        context.log.info(f"Exported the DFO ontology to {out_dir}")
+        return export_directory_result(
+            out_dir, {"node_count": count_mcf_nodes(out_dir / ONTOLOGY_MCF)}
+        )
+
+
+dfo_ontology_dc_ingestion = build_dc_ingestion_asset(
+    import_name=IMPORT_NAME, group="dfo_ontology", title="DFO ontology"
+)

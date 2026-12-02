@@ -2,17 +2,17 @@ with metadata as (
     select
         downloaded_at,
         source_release_date,
-        cast(extract(year from source_release_date) as varchar) as release_year
+        cast(extract(year from source_release_date) as string) as release_year
     from {{ source("oecd_dac1", "raw_dac1_metadata") }}
 ),
 
 extraction as (
     select
         metadata.release_year as source_release_year,
-        strftime(metadata.source_release_date, '%Y-%m-%d') as source_release_date,
-        strftime(metadata.downloaded_at at time zone 'UTC', '%Y-%m-%d')
+        cast(metadata.source_release_date as string) as imported_source_release_date,
+        cast(cast(metadata.downloaded_at as date) as string)
             as access_date,
-        {{ next_oecd_release_date('metadata.source_release_date') }}
+        {{ next_source_release_date('oecd_dac1', 'metadata.source_release_date') }}
             as next_source_release_date
     from metadata
 ),
@@ -25,10 +25,18 @@ observation_dates as (
 
 observation_range as (
     select
-        cast(min(date) as varchar) as earliest_observation_date,
-        cast(max(date) as varchar) as latest_observation_date
+        cast(min(date) as string) as earliest_observation_date,
+        cast(max(date) as string) as latest_observation_date
     from observation_dates
 )
+
+{%- set description -%}
+DAC1 is the OECD Development Assistance Committee's table of total flows by provider. It
+reports each donor's ODA, other official flows, export credits and private flows by aid
+type, with no recipient or sector breakdown. It is the official source for headline ODA,
+the bilateral and multilateral split, in-donor costs such as refugees in donor
+countries, and the ODA/GNI ratio.
+{%- endset %}
 
 select
     'OECD DAC1' as name,
@@ -40,17 +48,12 @@ select
     'https://www.oecd.org/en/about/terms-conditions.html' as license,
     'dcid:OECDTermsAndConditions' as license_type,
     'P3M' as source_release_frequency,
-    extraction.source_release_date,
+    extraction.imported_source_release_date,
     extraction.next_source_release_date,
     extraction.next_source_release_date as next_data_refresh_date,
     observation_range.earliest_observation_date,
     observation_range.latest_observation_date,
-    'DAC1 is the OECD Development Assistance Committee''s table of total '
-    || 'flows by provider. It reports each donor''s ODA, other official flows, '
-    || 'export credits and private flows by aid type, with no recipient or '
-    || 'sector breakdown. It is the official source for headline ODA, the '
-    || 'bilateral and multilateral split, in-donor costs such as refugees in '
-    || 'donor countries, and the ODA/GNI ratio.' as description,
+    '{{ dbt.escape_single_quotes(description | replace("\n", " ")) }}' as description,
     'OECD (' || extraction.source_release_year || '), OECD DAC1, '
     || 'OECD Data Explorer, '
     || 'https://webfs-dcd.oecd.org/files/dotStat/DSD_DAC1/Table1_Data.zip'

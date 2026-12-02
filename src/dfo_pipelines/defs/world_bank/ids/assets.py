@@ -1,13 +1,14 @@
 """World Bank International Debt Statistics (IDS) assets."""
 
-from datetime import UTC, date, datetime
+import tempfile
+from collections.abc import Mapping
+from datetime import date
 
 import dagster as dg
 import httpx
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
-from dagster_duckdb import DuckDBResource
 from upath import UPath
 
 from dfo_pipelines.data_commons.export import (
@@ -15,20 +16,14 @@ from dfo_pipelines.data_commons.export import (
     ConversionRecipe,
     ExportSpec,
     ObservationInput,
-    export_bundle,
 )
-from dfo_pipelines.data_commons.ingestion import ingest_bundle
-from dfo_pipelines.defs.automation import EAGER_WHEN_CHECKS_PASS
 from dfo_pipelines.defs.dfo.ontology.assets import dfo_ontology_dc_ingestion
 from dfo_pipelines.defs.dfo.shared.assets import dfo_shared_dc_ingestion
-from dfo_pipelines.defs.resources import (
-    KnowledgeGraphResource,
-    UPathFileStoreResource,
-)
-from dfo_pipelines.extraction.metadata import (
-    load_extraction_metadata,
-    write_extraction_metadata,
-)
+from dfo_pipelines.extraction.metadata import FetchedRelease
+from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
+from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
+from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
+from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 
 BULK_XLSX_BASE_URL = "https://datacatalogfiles.worldbank.org/ddh-published/0038015"
 
@@ -70,18 +65,23 @@ def fetch_ids_bulk_file_metadata() -> dict[str, dict[str, str | int | None]]:
         for filename, url in BULK_XLSX_URLS.items():
             response = client.head(url)
             response.raise_for_status()
-            content_length = response.headers.get("content-length")
-            files[filename] = {
-                "etag": response.headers.get("etag"),
-                "last_modified": response.headers.get("last-modified"),
-                "content_length": (
-                    int(content_length) if content_length is not None else None
-                ),
-                "version_id": response.headers.get("x-ms-version-id"),
-                "url": url,
-            }
+            files[filename] = _bulk_file_metadata(url, response.headers)
 
     return files
+
+
+def _bulk_file_metadata(
+    url: str, headers: httpx.Headers
+) -> dict[str, str | int | None]:
+    """The metadata recorded for an IDS bulk file, from its response headers"""
+    content_length = headers.get("content-length")
+    return {
+        "etag": headers.get("etag"),
+        "last_modified": headers.get("last-modified"),
+        "content_length": int(content_length) if content_length is not None else None,
+        "version_id": headers.get("x-ms-version-id"),
+        "url": url,
+    }
 
 
 def get_ids_bulk_download_version(
@@ -122,143 +122,72 @@ def get_ids_bulk_download_version(
     automation_condition=dg.AutomationCondition.on_cron("@daily"),
 )
 def world_bank_ids_source() -> dg.ObserveResult:
-    """Observed World Bank IDS bulk XLSX files.
+    """Observed World Bank IDS bulk XLSX files and the release date they hold.
 
-    The source is observed daily via HTTP HEAD requests so downstream assets only
-    run when the publisher has updated the files in place.
+    The source is observed daily via HTTP HEAD requests and the World Bank API, so
+    downstream assets only run when the publisher has updated the files in place
+    or the release date.
     """
     files = fetch_ids_bulk_file_metadata()
+    release_date = fetch_ids_release_date()
     data_version = dg.DataVersion(
         ";".join(
-            f"{filename}:{get_ids_bulk_download_version(filename, file_metadata)}"
-            for filename, file_metadata in files.items()
+            [
+                f"{filename}:{get_ids_bulk_download_version(filename, file_metadata)}"
+                for filename, file_metadata in files.items()
+            ]
+            + [f"release_date:{release_date.isoformat()}"]
         )
     )
 
     return dg.ObserveResult(
         metadata={
-            filename: dg.MetadataValue.json(file_metadata)
-            for filename, file_metadata in files.items()
+            "files": dg.MetadataValue.json(files),
+            "release_date": dg.MetadataValue.text(release_date.isoformat()),
         },
         data_version=data_version,
     )
 
 
-@dg.asset(
-    deps=[world_bank_ids_source],
-    group_name="world_bank_ids",
-    kinds={"file", "parquet"},
-    automation_condition=EAGER_WHEN_CHECKS_PASS,
-    check_specs=[
-        dg.AssetCheckSpec(
-            name="file_not_empty", asset="world_bank_ids_raw_file", blocking=True
-        )
-    ],
-)
-def world_bank_ids_raw_file(
-    context: dg.AssetExecutionContext, raw_file_store: UPathFileStoreResource
-):
-    """Raw World Bank IDS bulk download file and metadata
+def fetch_ids(directory: UPath, observation: Observation) -> FetchedRelease:
+    """Write the combined IDS bulk files the observation saw to `directory`
 
-    Unmodified concatenation of the World Bank's six IDS bulk XLSX files
+    An unmodified concatenation of the World Bank's six IDS bulk XLSX files
     ("Counterpart-Area: All") into a single wide-format parquet file.
     """
-    downloaded_at = datetime.now(UTC)
-    directory = raw_file_store.build_date_partitioned_path("world_bank_ids/ids")
-    directory.mkdir(parents=True, exist_ok=True)
-
-    source_release_date = fetch_ids_release_date()
-    download_ids_bulk_data_files(directory)
-
-    output_file = directory / "data.parquet"
-    rows = combine_ids_bulk_data_files(directory, output_file)
-    write_extraction_metadata(
-        directory,
-        downloaded_at=downloaded_at,
-        release_dates={"source": source_release_date},
-    )
-
-    file_size = output_file.stat().st_size
-
-    context.log.info(
-        f"Wrote World Bank IDS data to {output_file} ({file_size} bytes, {rows} rows)"
-    )
-
-    return dg.MaterializeResult(
-        value=str(output_file),
-        metadata={
-            "dagster/uri": dg.MetadataValue.text(str(output_file)),
-            "file_size": dg.MetadataValue.int(file_size),
-        },
-        check_results=[
-            dg.AssetCheckResult(check_name="file_not_empty", passed=(rows > 0))
-        ],
+    source_release_date = date.fromisoformat(observation.metadata["release_date"])
+    files = observation.metadata["files"]
+    with tempfile.TemporaryDirectory() as working_directory:
+        downloads = UPath(working_directory)
+        download_ids_bulk_data_files(downloads, observed_files=files)
+        combine_ids_bulk_data_files(downloads, directory / "ids.parquet")
+    return FetchedRelease(
+        release_dates={"source": source_release_date}, metadata={"files": files}
     )
 
 
-@dg.asset(
-    group_name="world_bank_ids",
-    kinds={"duckdb"},
-    automation_condition=EAGER_WHEN_CHECKS_PASS,
-    check_specs=[
-        dg.AssetCheckSpec(
-            name="table_not_empty", asset="world_bank_ids_raw_table", blocking=True
+world_bank_ids_landing = build_landing_asset(
+    group="world_bank_ids",
+    source=world_bank_ids_source,
+    dataset="ids",
+    title="World Bank IDS",
+    files=["ids.parquet"],
+    fetch=fetch_ids,
+)
+
+
+world_bank_ids_raw_tables = build_raw_table_assets(
+    group="world_bank_ids",
+    title="World Bank IDS",
+    tables=[
+        RawTableSpec(
+            asset="world_bank_ids_raw_table",
+            file_stem="ids",
+            table="raw_ids",
         )
     ],
+    metadata_table="raw_ids_metadata",
 )
-def world_bank_ids_raw_table(
-    duckdb: DuckDBResource, world_bank_ids_raw_file: str
-) -> dg.MaterializeResult:
-    """Raw World Bank IDS database table
-
-    The combined bulk extract parquet, loaded unmodified (years in wide format,
-    all values as text) into DuckDB. Fully overwritten on each materialization.
-    """
-    schema = "world_bank_ids"
-    table = "raw_ids"
-    with duckdb.get_connection() as conn:
-        conn.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-        conn.execute(
-            f"CREATE OR REPLACE TABLE {schema}.{table} AS SELECT * FROM read_parquet(?)",
-            [world_bank_ids_raw_file],
-        )
-        rows = (conn.sql(f"SELECT COUNT(*) FROM {schema}.{table}").fetchall())[0][0]
-    return dg.MaterializeResult(
-        metadata={
-            "dagster/table_name": dg.MetadataValue.text(f"{schema}.{table}"),
-            "dagster/row_count": dg.MetadataValue.int(rows),
-        },
-        check_results=[
-            dg.AssetCheckResult(check_name="table_not_empty", passed=(rows > 0))
-        ],
-    )
-
-
-@dg.asset(
-    group_name="world_bank_ids",
-    kinds={"duckdb"},
-    automation_condition=EAGER_WHEN_CHECKS_PASS,
-)
-def world_bank_ids_raw_metadata(
-    duckdb: DuckDBResource, world_bank_ids_raw_file: str
-) -> dg.MaterializeResult:
-    """Extraction metadata for the World Bank IDS raw data"""
-    schema = "world_bank_ids"
-    table = "raw_ids_metadata"
-    with duckdb.get_connection() as connection:
-        rows = load_extraction_metadata(
-            connection,
-            directory=UPath(world_bank_ids_raw_file).parent,
-            schema=schema,
-            table=table,
-            release_names=("source",),
-        )
-    return dg.MaterializeResult(
-        metadata={
-            "dagster/table_name": dg.MetadataValue.text(f"{schema}.{table}"),
-            "dagster/row_count": dg.MetadataValue.int(rows),
-        },
-    )
 
 
 def fetch_ids_release_date() -> date:
@@ -270,13 +199,37 @@ def fetch_ids_release_date() -> date:
     return date.fromisoformat(source["lastupdated"])
 
 
-def download_ids_bulk_data_files(output_folder: UPath) -> None:
-    """Download the six IDS bulk XLSX files into folder."""
+def download_ids_bulk_data_files(
+    output_folder: UPath,
+    *,
+    observed_files: Mapping[str, dict[str, str | int | None]],
+) -> None:
+    """Download the six IDS bulk XLSX files into folder, as observed
+
+    Args:
+        output_folder: Folder the files are written to.
+        observed_files: Each file's metadata when the source was observed.
+
+    Raises:
+        ValueError: If a file's version differs from the observed one.
+    """
     try:
         with httpx.Client(follow_redirects=True, timeout=600) as client:
             for filename, url in BULK_XLSX_URLS.items():
                 with client.stream("GET", url) as resp:
                     resp.raise_for_status()
+                    observed = get_ids_bulk_download_version(
+                        filename, observed_files[filename]
+                    )
+                    version = get_ids_bulk_download_version(
+                        filename, _bulk_file_metadata(url, resp.headers)
+                    )
+                    if version != observed:
+                        raise ValueError(
+                            f"World Bank IDS bulk file {filename} moved from "
+                            f"{observed} to {version} after it was observed: "
+                            "observe it again"
+                        )
                     with (output_folder / filename).open("wb") as f:
                         for chunk in resp.iter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
                             f.write(chunk)
@@ -286,7 +239,7 @@ def download_ids_bulk_data_files(output_folder: UPath) -> None:
         raise
 
 
-def combine_ids_bulk_data_files(input_folder: UPath, output_file: UPath) -> int:
+def combine_ids_bulk_data_files(input_folder: UPath, output_file: UPath) -> None:
     """Concatenate the downloaded XLSX files into a single parquet file.
 
     The files are combined unmodified (wide format as published, original
@@ -295,50 +248,41 @@ def combine_ids_bulk_data_files(input_folder: UPath, output_file: UPath) -> int:
 
     Each file is appended as its own row group rather than being concatenated
     in memory first, so peak memory is bounded by the largest single file
-    rather than by the whole dataset. Returns the row count.
+    rather than by the whole dataset.
     """
-    tmp_path = output_file.with_suffix(".tmp")
     writer: pq.ParquetWriter | None = None
-    rows = 0
-
     try:
-        try:
-            for filename in BULK_XLSX_URLS:
-                # Read every column as str because cleaning happens in later stages,
-                # and letting pandas infer types is lossy: counterpart-area code
-                # "071" would be read as the integer 71, silently corrupting an
-                # identifier that later stages join on.
-                df = pd.read_excel(
-                    input_folder / filename, engine="openpyxl", dtype="str"
-                )
-                # The year headers arrive as ints, parquet requires string column names.
-                # Make conversion explicit to avoid warnings on implicit conversion.
-                df.columns = df.columns.map(str)
+        with output_file.open("wb") as handle:
+            try:
+                for filename in BULK_XLSX_URLS:
+                    # Read every column as str because cleaning happens in later stages,
+                    # and letting pandas infer types is lossy: counterpart-area code
+                    # "071" would be read as the integer 71, silently corrupting an
+                    # identifier that later stages join on.
+                    df = pd.read_excel(
+                        input_folder / filename, engine="openpyxl", dtype="str"
+                    )
+                    # The year headers arrive as ints, parquet requires string column names.
+                    # Make conversion explicit to avoid warnings on implicit conversion.
+                    df.columns = df.columns.map(str)
 
-                table = pa.Table.from_pandas(df, preserve_index=False)
-                del df
+                    table = pa.Table.from_pandas(df, preserve_index=False)
+                    del df
 
-                if writer is None:
-                    writer = pq.ParquetWriter(tmp_path, table.schema)
+                    if writer is None:
+                        writer = pq.ParquetWriter(handle, table.schema)
 
-                # This raises if a file's schema differs from the first, rather than
-                # silently null-filling the way pd.concat would.
-                writer.write_table(table)
-                rows += table.num_rows
-                del table
-        finally:
-            if writer is not None:
-                writer.close()
+                    # This raises if a file's schema differs from the first, rather than
+                    # silently null-filling the way pd.concat would.
+                    writer.write_table(table)
+                    del table
+            finally:
+                if writer is not None:
+                    writer.close()
     except Exception:
-        tmp_path.unlink(missing_ok=True)  # remove the partially written output file
+        # Outside the `with`, whose close commits the partial file on an object store.
+        output_file.unlink(missing_ok=True)
         raise
-    finally:
-        for filename in BULK_XLSX_URLS:
-            (input_folder / filename).unlink(missing_ok=True)
-
-    tmp_path.rename(output_file)
-
-    return rows
 
 
 IDS_EXPORT_SPEC = ExportSpec(
@@ -401,68 +345,16 @@ IDS_EXPORT_SPEC = ExportSpec(
 )
 
 
-@dg.asset(
-    group_name="world_bank_ids",
-    automation_condition=EAGER_WHEN_CHECKS_PASS,
-    deps=[
-        dg.AssetKey(["world_bank_ids", "dc_ids_debt_observations"]),
-        dg.AssetKey(["world_bank_ids", "dc_ids_economy_observations"]),
-        dg.AssetKey(["world_bank_ids", "dc_ids_provenance"]),
-        dg.AssetKey(["world_bank_ids", "dc_ids_statvars"]),
-    ],
+world_bank_ids_dc_export = build_dc_export_asset(
+    spec=IDS_EXPORT_SPEC,
+    group="world_bank_ids",
+    title="World Bank IDS",
 )
-def world_bank_ids_dc_export(
-    context: dg.AssetExecutionContext,
-    duckdb: DuckDBResource,
-    export_file_store: UPathFileStoreResource,
-) -> dg.MaterializeResult:
-    """Data Commons export for World Bank IDS"""
-    out_dir = export_file_store.build_date_partitioned_path(IDS_EXPORT_SPEC.import_name)
-    with duckdb.get_connection() as connection:
-        export_metadata = export_bundle(
-            IDS_EXPORT_SPEC, connection=connection, out_dir=out_dir, log=context.log
-        )
-    return dg.MaterializeResult(
-        value=str(out_dir),
-        metadata={
-            "dagster/uri": dg.MetadataValue.text(str(out_dir)),
-            "observation_count": dg.MetadataValue.int(
-                export_metadata.observation_count
-            ),
-            "statvar_count": dg.MetadataValue.int(export_metadata.statvar_count),
-            "observation_file_count": dg.MetadataValue.int(
-                export_metadata.observation_file_count
-            ),
-        },
-    )
 
 
-# TODO: Make this eager in a single-slot pool once the ingestion step can wait for
-# the workflow to finish: https://github.com/ONEcampaign/dcp-tools/issues/109
-@dg.asset(
-    group_name="world_bank_ids",
-    kinds={"gcs"},
+world_bank_ids_dc_ingestion = build_dc_ingestion_asset(
+    import_name=IDS_EXPORT_SPEC.import_name,
+    group="world_bank_ids",
+    title="World Bank IDS",
     deps=[dfo_ontology_dc_ingestion, dfo_shared_dc_ingestion],
 )
-def world_bank_ids_dc_ingestion(
-    context: dg.AssetExecutionContext,
-    knowledge_graph: KnowledgeGraphResource,
-    world_bank_ids_dc_export: str,
-) -> dg.MaterializeResult:
-    """World Bank IDS bundle ingested into the Data Commons knowledge graph
-
-    Materialized by hand only: an ingestion rewrites the shared graph and runs
-    for as long as it takes after the workflow is started.
-    """
-    destination = ingest_bundle(
-        UPath(world_bank_ids_dc_export),
-        import_name=IDS_EXPORT_SPEC.import_name,
-        settings=knowledge_graph.settings,
-        log=context.log,
-    )
-    return dg.MaterializeResult(
-        metadata={
-            "dagster/uri": dg.MetadataValue.text(destination),
-            "import_name": dg.MetadataValue.text(IDS_EXPORT_SPEC.import_name),
-        },
-    )

@@ -18,19 +18,28 @@ with extraction as (
 -- The later of the DAC1 and WEO releases the table is computed from.
 source_release as (
     select
-        strftime(
-            greatest(dac1.source_release_date, weo.source_release_date), '%Y-%m-%d'
-        ) as source_release_date
+        cast(
+            greatest(dac1.source_release_date, weo.source_release_date) as string
+        ) as imported_source_release_date
     from {{ source("oecd_dac1", "raw_dac1_metadata") }} as dac1
     cross join {{ source("imf_weo", "raw_weo_metadata") }} as weo
 ),
 
 observation_range as (
     select
-        cast(min(observations.date) as varchar) as earliest_observation_date,
-        cast(max(observations.date) as varchar) as latest_observation_date
+        cast(min(observations.date) as string) as earliest_observation_date,
+        cast(max(observations.date) as string) as latest_observation_date
     from {{ ref("dc_conversion_tables_dac_observations") }} as observations
 )
+
+{%- set description -%}
+ONE Conversion Tables (DAC) holds the exchange rates and US-dollar deflators that
+convert OECD development finance data to other currencies and to constant prices.
+Deflators and the exchange rates of DAC donor currencies come from the OECD DAC1 table.
+Every other currency's rate comes from the IMF World Economic Outlook. Each rate is in
+units of the currency per US dollar, and each deflator series is rebased to equal 100 in
+the declared base year.
+{%- endset %}
 
 select
     'ONE Conversion Tables (DAC)' as name,
@@ -41,18 +50,12 @@ select
     'https://www.oecd.org/en/about/terms-conditions.html,'
     || 'https://www.imf.org/external/terms.htm' as license,
     'P6M' as source_release_frequency,
-    source_release.source_release_date,
+    source_release.imported_source_release_date,
     extraction.last_data_refresh_date,
     {{ var("conversion_tables_deflator_base_year") }} as deflator_base_year,
     observation_range.earliest_observation_date,
     observation_range.latest_observation_date,
-    'ONE Conversion Tables (DAC) holds the exchange rates and US-dollar '
-    || 'deflators that convert OECD development finance data to other '
-    || 'currencies and to constant prices. Deflators and the exchange rates of '
-    || 'DAC donor currencies come from the OECD DAC1 table. Every other '
-    || 'currency''s rate comes from the IMF World Economic Outlook. Each rate is '
-    || 'in units of the currency per US dollar, and each deflator series is '
-    || 'rebased to equal 100 in the declared base year.' as description,
+    '{{ dbt.escape_single_quotes(description | replace("\n", " ")) }}' as description,
     'ONE (' || extraction.refresh_year || '), ONE Conversion Tables (DAC), '
     || 'https://docs.one.org/methodologies/data/oda/currency-conversion/ '
     || '(accessed on ' || extraction.access_date || '), computed from '

@@ -251,6 +251,24 @@ unit_tests:
         - {entity: "dcid:DACCountriesTotal", year: 2023, deflator: 50.0}
         - {entity: "dcid:DACCountriesTotal", year: 2024, deflator: 100.0}
 
+  - name: a_zero_base_year_deflator_gives_null_deflators
+    model: int_conversion_tables_dac_deflators
+    description: >
+      A series cannot be rebased to a zero base year, so each of its years is
+      null and fails the deflator's not_null test.
+    overrides:
+      vars:
+        conversion_tables_deflator_base_year: 2024
+    given:
+      - input: ref('int_conversion_tables_dac_deflators_unrebased')
+        rows:
+          - {entity: "dcid:country/GBR", year: 2023, deflator: 90.0, is_estimate: false}
+          - {entity: "dcid:country/GBR", year: 2024, deflator: 0.0, is_estimate: false}
+    expect:
+      rows:
+        - {entity: "dcid:country/GBR", year: 2023, deflator: null}
+        - {entity: "dcid:country/GBR", year: 2024, deflator: null}
+
   - name: a_projected_base_year_makes_every_rebased_year_an_estimate
     model: int_conversion_tables_imf_deflators
     description: >
@@ -344,7 +362,7 @@ unit_tests:
   - name: dac_provenance_takes_weo_release_date_when_it_is_the_later_one
     model: dc_conversion_tables_dac_provenance
     description: >
-      source_release_date is the later of the DAC1 and WEO release dates, here
+      imported_source_release_date is the later of the DAC1 and WEO release dates, here
       the WEO's.
     given:
       - input: ref('dc_conversion_tables_dac_observations')
@@ -358,7 +376,7 @@ unit_tests:
           - {source_release_date: "2026-10-14"}
     expect:
       rows:
-        - {source_release_date: "2026-10-14"}
+        - {imported_source_release_date: "2026-10-14"}
 
   - name: dac_provenance_takes_dac1_release_date_when_it_is_the_later_one
     model: dc_conversion_tables_dac_provenance
@@ -374,4 +392,4 @@ unit_tests:
           - {source_release_date: "2026-04-14"}
     expect:
       rows:
-        - {source_release_date: "2026-07-07"}
+        - {imported_source_release_date: "2026-07-07"}

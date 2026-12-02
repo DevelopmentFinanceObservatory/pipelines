@@ -1,19 +1,13 @@
-import re
 from collections.abc import Mapping
-from datetime import UTC, date, datetime
 from importlib.metadata import version as installed_version
 
 import dagster as dg
 import pandas as pd
-from dagster_duckdb import DuckDBResource
 from oda_data import sector_imputations
 from oda_data.clean_data.schema import ODASchema
 from oda_data.indicators.research.imputation_quality import imputation_quality_report
-from oda_reader.download.download_tools import (
-    CRS_FLOW_URL,
-    MULTI_FLOW_URL,
-    get_bulk_file_url_with_version,
-)
+from oda_reader.download.download_tools import CRS_FLOW_URL, MULTI_FLOW_URL
+from oda_reader.multisystem import MULTISYSTEM_BULK_LABEL
 from upath import UPath
 
 from dfo_pipelines.data_commons.export import (
@@ -21,23 +15,19 @@ from dfo_pipelines.data_commons.export import (
     ConversionRecipe,
     ExportSpec,
     ObservationInput,
-    export_bundle,
 )
-from dfo_pipelines.data_commons.ingestion import ingest_bundle
-from dfo_pipelines.defs.automation import EAGER_WHEN_CHECKS_PASS
 from dfo_pipelines.defs.dfo.ontology.assets import dfo_ontology_dc_ingestion
 from dfo_pipelines.defs.dfo.shared.assets import dfo_shared_dc_ingestion
-from dfo_pipelines.defs.resources import (
-    KnowledgeGraphResource,
-    UPathFileStoreResource,
+from dfo_pipelines.extraction.metadata import FetchedRelease
+from dfo_pipelines.extraction.oecd import (
+    CRS_BULK_LABEL,
+    parse_release_date,
+    resolve_bulk_file,
 )
-from dfo_pipelines.extraction.metadata import (
-    load_extraction_metadata,
-    write_extraction_metadata,
-)
-
-CRS_BULK_LABEL = "CRS-Parquet"
-MULTISYSTEM_BULK_LABEL = "Entire dataset (dotStat format)"
+from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
+from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
+from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
+from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 
 # Gross disbursements, current USD prices: base_year stays unset so
 # imputed_multilateral_by_purpose reports prices="current" instead of
@@ -79,85 +69,74 @@ def resolve_bulk_versions() -> tuple[tuple[str, str], tuple[str, str]]:
         ValueError: If either lookup returns no version, or returns a token
             that does not carry a release date (see `parse_release_date`).
     """
-    crs_url, crs_version = get_bulk_file_url_with_version(
-        flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL, bypass_annotation_cache=True
+    crs_url, crs_version = resolve_bulk_file(
+        flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL
     )
-    if crs_version is None:
-        raise ValueError(f"CRS version check: could not get version for {crs_url}")
     parse_release_date(crs_version, label="CRS")
 
-    multi_url, multi_version = get_bulk_file_url_with_version(
-        flow_url=MULTI_FLOW_URL,
-        label=MULTISYSTEM_BULK_LABEL,
-        bypass_annotation_cache=True,
+    multi_url, multi_version = resolve_bulk_file(
+        flow_url=MULTI_FLOW_URL, label=MULTISYSTEM_BULK_LABEL
     )
-    if multi_version is None:
-        raise ValueError(
-            f"Members' Total Use version check: could not get version for {multi_url}"
-        )
     parse_release_date(multi_version, label="Members' Total Use")
     return (crs_url, crs_version), (multi_url, multi_version)
 
 
-def parse_release_date(version: str, *, label: str) -> date:
-    """Parse the date out of a `vYYYYMMDD` or `vYYYYMMDD-N` version token.
-
-    The optional `-N` suffix is `oda_reader`'s within-day sequence number for
-    a same-day republish; it carries no date information, so it is dropped.
+def verify_releases_unmoved(
+    *,
+    observed: Mapping[str, tuple[str, str]],
+    resolved: Mapping[str, tuple[str, str]],
+) -> None:
+    """Refuse when a source's bulk file URL or version differs from the observed one
 
     Args:
-        version: Version token as `oda_reader` resolved it.
-        label: What the token is for, used only in the error message.
-
-    Returns:
-        date: The parsed date.
+        observed: `{"crs": ..., "multisystem": ...}` (URL, version) pairs the
+            source observed.
+        resolved: The same pairs, from `resolve_bulk_versions()`.
 
     Raises:
-        ValueError: If the token does not carry a date.
+        ValueError: If a source's pair differs from the observed one.
     """
-    matched = re.fullmatch(
-        r"v(?P<year>\d{4})(?P<month>\d{2})(?P<day>\d{2})(?:-\d+)?", version
-    )
-    if matched is None:
-        raise ValueError(
-            f"{label} version token carries no release date, expected "
-            f"vYYYYMMDD or vYYYYMMDD-N: {version}"
-        )
-    return date(int(matched["year"]), int(matched["month"]), int(matched["day"]))
+    for name, label in _SOURCE_LABELS.items():
+        observed_url, observed_version = observed[name]
+        url, version = resolved[name]
+        if (url, version) != (observed_url, observed_version):
+            raise ValueError(
+                f"{label} release moved from {observed_url} at {observed_version} "
+                f"to {url} at {version} after it was observed: observe it again"
+            )
 
 
 def verify_release_provenance(
     *,
     provenance: Mapping[str, object] | None,
-    observed_before: Mapping[str, str],
-    observed_after: Mapping[str, str],
+    observed_before: Mapping[str, tuple[str, str]],
+    observed_after: Mapping[str, tuple[str, str]],
 ) -> None:
     """Refuse a result whose provenance disagrees with the observed releases.
 
     `imputed_multilateral_by_purpose` resolves its own release token through
-    `oda_reader`'s 7-day HTTP annotation cache in the same process, so it can
-    lag `resolve_bulk_versions()`'s bypassing lookup even when both run
-    back-to-back. This checks the token `result.attrs["provenance"]` reports
-    against the token observed immediately before the compute, then checks
-    that same token again against one observed immediately after: the bulk
-    file's URL stays stable across a republish, so a mid-compute republish
-    would otherwise be invisible to the first check alone.
+    `oda_reader`'s 7-day HTTP annotation cache, so it can lag the source's
+    bypassing lookup, or read a release published since the observation. This
+    checks the token `result.attrs["provenance"]` reports against the token
+    observed, then checks that same token again against one looked up
+    immediately after the compute: the bulk file's URL stays stable across a
+    republish, so a mid-compute republish would otherwise be invisible to the
+    first check alone.
 
     Args:
         provenance: `result.attrs.get("provenance")` from
             `imputed_multilateral_by_purpose`, read before any further
             transformation of the result frame.
-        observed_before: `{"crs": ..., "multisystem": ...}` version tokens
-            from `resolve_bulk_versions()`, called immediately before the
-            compute.
-        observed_after: The same tokens, from `resolve_bulk_versions()`
+        observed_before: `{"crs": ..., "multisystem": ...}` (URL, version)
+            pairs the source observed.
+        observed_after: The same pairs, from `resolve_bulk_versions()`
             called immediately after the compute.
 
     Raises:
         ValueError: If `provenance` is missing, a source's release is `None`
             or `"supplied"`, a source's reported `release_id` differs from
-            the token observed before the compute, or a source's token moved
-            between the two observations.
+            the token observed, or a source's URL or token moved between the
+            observation and the lookup after the compute.
     """
     if provenance is None:
         raise ValueError(
@@ -173,19 +152,13 @@ def verify_release_provenance(
                 "release record; cannot verify which release was read"
             )
         release_id = release.get("release_id") if isinstance(release, Mapping) else None
-        before = observed_before[name]
+        _, before = observed_before[name]
         if release_id != before:
             raise ValueError(
                 f"{label} release provenance reports release_id {release_id!r}, "
-                f"but {before!r} was observed immediately before the compute"
+                f"but {before!r} was observed: observe it again"
             )
-        after = observed_after[name]
-        if after != before:
-            raise ValueError(
-                f"{label} release moved from {before!r} to {after!r} while "
-                "imputed_multilateral_by_purpose was running; refusing a "
-                "result that may span two releases"
-            )
+    verify_releases_unmoved(observed=observed_before, resolved=observed_after)
 
 
 def _allocation_status_shares(result: pd.DataFrame) -> dict[str, dg.MetadataValue]:
@@ -311,23 +284,10 @@ def one_imputed_multilateral_sectors_source() -> dg.ObserveResult:
     )
 
 
-@dg.asset(
-    deps=[one_imputed_multilateral_sectors_source],
-    group_name="one_imputed_multilateral_sectors",
-    kinds={"file", "parquet"},
-    automation_condition=EAGER_WHEN_CHECKS_PASS,
-    check_specs=[
-        dg.AssetCheckSpec(
-            name="file_not_empty",
-            asset="one_imputed_multilateral_sectors_raw_file",
-            blocking=True,
-        )
-    ],
-)
-def one_imputed_multilateral_sectors_raw_file(
-    context: dg.AssetExecutionContext, raw_file_store: UPathFileStoreResource
-):
-    """Raw imputed multilateral spending by purpose.
+def fetch_imputed_multilateral_sectors(
+    directory: UPath, observation: Observation
+) -> FetchedRelease:
+    """Compute the imputation from the releases the observation saw and write it
 
     Computes `imputed_multilateral_by_purpose` for every provider and year
     `oda-data` has, gross disbursements at current USD prices, sector shares
@@ -340,37 +300,48 @@ def one_imputed_multilateral_sectors_raw_file(
     `purpose_code` null).
 
     The CRS and Members' Total Use releases the compute reads are verified
-    against the releases observed immediately before and after it; a
-    disagreement, or a republish mid-compute, refuses the run rather than
-    writing a result that may not match what was observed.
+    against the releases the observation saw and those looked up before and
+    after the compute; a disagreement, a bulk file that moved since the
+    observation, or an `oda-data` other than the observed one refuses the run
+    rather than writing a result that may not match what was observed.
     """
-    downloaded_at = datetime.now(UTC)
-    directory = raw_file_store.build_date_partitioned_path(
-        "one_imputed_multilateral_sectors/imputed_multilateral_sectors",
-        partition_date=downloaded_at.date(),
+    oda_data_version = installed_version("oda-data")
+    if oda_data_version != observation.metadata["oda_data_version"]:
+        raise ValueError(
+            f"oda-data {oda_data_version} is installed, but "
+            f"{observation.metadata['oda_data_version']} was observed: observe "
+            "one_imputed_multilateral_sectors_source again"
+        )
+    observed = {
+        "crs": (observation.metadata["crs_url"], observation.metadata["crs_version"]),
+        "multisystem": (
+            observation.metadata["multisystem_url"],
+            observation.metadata["multisystem_version"],
+        ),
+    }
+    crs_before, multi_before = resolve_bulk_versions()
+    verify_releases_unmoved(
+        observed=observed,
+        resolved={"crs": crs_before, "multisystem": multi_before},
     )
-    directory.mkdir(parents=True, exist_ok=True)
-
-    (_, crs_before), (_, multi_before) = resolve_bulk_versions()
-    observed_before = {"crs": crs_before, "multisystem": multi_before}
 
     data = sector_imputations.imputed_multilateral_by_purpose(
         currency=CURRENCY, base_year=None, flow_types=FLOW_TYPES, refresh=True
     )
     provenance = data.attrs.get("provenance")
 
-    (_, crs_after), (_, multi_after) = resolve_bulk_versions()
+    crs_after, multi_after = resolve_bulk_versions()
     observed_after = {"crs": crs_after, "multisystem": multi_after}
 
     verify_release_provenance(
         provenance=provenance,
-        observed_before=observed_before,
+        observed_before=observed,
         observed_after=observed_after,
     )
     release_dates = {
-        "crs": parse_release_date(observed_before["crs"], label="CRS"),
+        "crs": parse_release_date(observation.metadata["crs_version"], label="CRS"),
         "multisystem": parse_release_date(
-            observed_before["multisystem"], label="Members' Total Use"
+            observation.metadata["multisystem_version"], label="Members' Total Use"
         ),
     }
 
@@ -387,95 +358,42 @@ def one_imputed_multilateral_sectors_raw_file(
             f"{prices}, expected {{'current'}} for base_year=None"
         )
 
-    file_path = directory / "data.parquet"
-    data.to_parquet(file_path, index=False)
-    rows = len(data)
-    file_size = file_path.stat().st_size
+    with (directory / "imputed_multilateral_sectors.parquet").open("wb") as handle:
+        data.to_parquet(handle, index=False)
 
-    write_extraction_metadata(
-        directory,
-        downloaded_at=downloaded_at,
+    return FetchedRelease(
         release_dates=release_dates,
-    )
-
-    return dg.MaterializeResult(
-        value=str(file_path),
         metadata={
-            "dagster/uri": dg.MetadataValue.text(str(file_path)),
-            "file_size": dg.MetadataValue.int(file_size),
-            "row_count": dg.MetadataValue.int(rows),
+            "crs_version": observation.metadata["crs_version"],
+            "multisystem_version": observation.metadata["multisystem_version"],
             **build_quality_metadata(data, provenance=provenance),
         },
-        check_results=[
-            dg.AssetCheckResult(check_name="file_not_empty", passed=(rows > 0))
-        ],
     )
 
 
-@dg.asset(
-    group_name="one_imputed_multilateral_sectors",
-    kinds={"duckdb"},
-    automation_condition=EAGER_WHEN_CHECKS_PASS,
-    check_specs=[
-        dg.AssetCheckSpec(
-            name="table_not_empty",
+one_imputed_multilateral_sectors_landing = build_landing_asset(
+    group="one_imputed_multilateral_sectors",
+    source=one_imputed_multilateral_sectors_source,
+    dataset="imputed_multilateral_sectors",
+    title="imputed multilateral spending by purpose",
+    files=["imputed_multilateral_sectors.parquet"],
+    fetch=fetch_imputed_multilateral_sectors,
+)
+
+
+one_imputed_multilateral_sectors_raw_tables = build_raw_table_assets(
+    group="one_imputed_multilateral_sectors",
+    title="imputed multilateral spending by purpose",
+    tables=[
+        RawTableSpec(
             asset="one_imputed_multilateral_sectors_raw_table",
-            blocking=True,
+            file_stem="imputed_multilateral_sectors",
+            table="raw_imputed_multilateral_sectors",
         )
     ],
+    metadata_table="raw_imputed_multilateral_sectors_metadata",
+    release_names=("crs", "multisystem"),
 )
-def one_imputed_multilateral_sectors_raw_table(
-    duckdb: DuckDBResource, one_imputed_multilateral_sectors_raw_file: str
-) -> dg.MaterializeResult:
-    """Raw imputed multilateral spending by purpose database table"""
-    schema = "one_imputed_multilateral_sectors"
-    table = "raw_imputed_multilateral_sectors"
-    with duckdb.get_connection() as connection:
-        connection.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-        connection.execute(
-            f"CREATE OR REPLACE TABLE {schema}.{table} AS "
-            "SELECT * FROM read_parquet(?)",
-            [one_imputed_multilateral_sectors_raw_file],
-        )
-        rows = (connection.sql(f"SELECT COUNT(*) FROM {schema}.{table}").fetchall())[0][
-            0
-        ]
-    return dg.MaterializeResult(
-        metadata={
-            "dagster/table_name": dg.MetadataValue.text(f"{schema}.{table}"),
-            "dagster/row_count": dg.MetadataValue.int(rows),
-        },
-        check_results=[
-            dg.AssetCheckResult(check_name="table_not_empty", passed=(rows > 0))
-        ],
-    )
-
-
-@dg.asset(
-    group_name="one_imputed_multilateral_sectors",
-    kinds={"duckdb"},
-    automation_condition=EAGER_WHEN_CHECKS_PASS,
-)
-def one_imputed_multilateral_sectors_raw_metadata(
-    duckdb: DuckDBResource, one_imputed_multilateral_sectors_raw_file: str
-) -> dg.MaterializeResult:
-    """Extraction metadata for the imputed multilateral spending raw data"""
-    schema = "one_imputed_multilateral_sectors"
-    table = "raw_imputed_multilateral_sectors_metadata"
-    with duckdb.get_connection() as connection:
-        rows = load_extraction_metadata(
-            connection,
-            directory=UPath(one_imputed_multilateral_sectors_raw_file).parent,
-            schema=schema,
-            table=table,
-            release_names=("crs", "multisystem"),
-        )
-    return dg.MaterializeResult(
-        metadata={
-            "dagster/table_name": dg.MetadataValue.text(f"{schema}.{table}"),
-            "dagster/row_count": dg.MetadataValue.int(rows),
-        },
-    )
 
 
 IMPUTED_MULTILATERAL_SECTORS_EXPORT_SPEC = ExportSpec(
@@ -520,92 +438,22 @@ IMPUTED_MULTILATERAL_SECTORS_EXPORT_SPEC = ExportSpec(
     },
     docs_dir=DOCS_ROOT / "one" / "imputed_multilateral_sectors",
     constant_observation_properties={"observationPeriod": "P1Y"},
+    provenance_column_to_property={
+        "partial_observation_date": "partialObservationDate"
+    },
 )
 
 
-@dg.asset(
-    group_name="one_imputed_multilateral_sectors",
-    automation_condition=EAGER_WHEN_CHECKS_PASS,
-    deps=[
-        dg.AssetKey(
-            [
-                "one_imputed_multilateral_sectors",
-                "dc_imputed_multilateral_sectors_observations",
-            ]
-        ),
-        dg.AssetKey(
-            [
-                "one_imputed_multilateral_sectors",
-                "dc_imputed_multilateral_sectors_provenance",
-            ]
-        ),
-        dg.AssetKey(
-            [
-                "one_imputed_multilateral_sectors",
-                "dc_imputed_multilateral_sectors_statvars",
-            ]
-        ),
-    ],
+one_imputed_multilateral_sectors_dc_export = build_dc_export_asset(
+    spec=IMPUTED_MULTILATERAL_SECTORS_EXPORT_SPEC,
+    group="one_imputed_multilateral_sectors",
+    title="imputed multilateral sectors",
 )
-def one_imputed_multilateral_sectors_dc_export(
-    context: dg.AssetExecutionContext,
-    duckdb: DuckDBResource,
-    export_file_store: UPathFileStoreResource,
-) -> dg.MaterializeResult:
-    """Data Commons export for imputed multilateral sectors"""
-    out_dir = export_file_store.build_date_partitioned_path(
-        IMPUTED_MULTILATERAL_SECTORS_EXPORT_SPEC.import_name
-    )
-    with duckdb.get_connection() as connection:
-        export_metadata = export_bundle(
-            IMPUTED_MULTILATERAL_SECTORS_EXPORT_SPEC,
-            connection=connection,
-            out_dir=out_dir,
-            log=context.log,
-        )
-    return dg.MaterializeResult(
-        value=str(out_dir),
-        metadata={
-            "dagster/uri": dg.MetadataValue.text(str(out_dir)),
-            "observation_count": dg.MetadataValue.int(
-                export_metadata.observation_count
-            ),
-            "statvar_count": dg.MetadataValue.int(export_metadata.statvar_count),
-            "observation_file_count": dg.MetadataValue.int(
-                export_metadata.observation_file_count
-            ),
-        },
-    )
 
 
-# TODO: Make this eager in a single-slot pool once the ingestion step can wait for
-# the workflow to finish: https://github.com/ONEcampaign/dcp-tools/issues/109
-@dg.asset(
-    group_name="one_imputed_multilateral_sectors",
-    kinds={"gcs"},
+one_imputed_multilateral_sectors_dc_ingestion = build_dc_ingestion_asset(
+    import_name=IMPUTED_MULTILATERAL_SECTORS_EXPORT_SPEC.import_name,
+    group="one_imputed_multilateral_sectors",
+    title="Imputed multilateral sectors",
     deps=[dfo_ontology_dc_ingestion, dfo_shared_dc_ingestion],
 )
-def one_imputed_multilateral_sectors_dc_ingestion(
-    context: dg.AssetExecutionContext,
-    knowledge_graph: KnowledgeGraphResource,
-    one_imputed_multilateral_sectors_dc_export: str,
-) -> dg.MaterializeResult:
-    """Imputed multilateral sectors bundle ingested into the knowledge graph
-
-    Materialized by hand only: an ingestion rewrites the shared graph and runs
-    for as long as it takes after the workflow is started.
-    """
-    destination = ingest_bundle(
-        UPath(one_imputed_multilateral_sectors_dc_export),
-        import_name=IMPUTED_MULTILATERAL_SECTORS_EXPORT_SPEC.import_name,
-        settings=knowledge_graph.settings,
-        log=context.log,
-    )
-    return dg.MaterializeResult(
-        metadata={
-            "dagster/uri": dg.MetadataValue.text(destination),
-            "import_name": dg.MetadataValue.text(
-                IMPUTED_MULTILATERAL_SECTORS_EXPORT_SPEC.import_name
-            ),
-        },
-    )

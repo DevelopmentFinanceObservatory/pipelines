@@ -78,7 +78,7 @@ models:
                 min_value: 1970
                 strictly: false
       - name: value
-        data_type: decimal(38,5)
+        data_type: &double "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
         description: >
           Observed value of the series, in the units the indicator declares.
 
@@ -123,7 +123,7 @@ models:
         data_type: integer
         description: Year the observation is reported against
       - name: value
-        data_type: decimal(38,5)
+        data_type: *double
         description: Observed value of the series, in the units the indicator declares
 
   - name: int_ids_resolved
@@ -213,7 +213,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,5)
+        data_type: *double
         description: >
           Observed value of the series, in the units the series declares.
 
@@ -272,19 +272,18 @@ models:
           description: >
             Rejoining the positions reproduces the code they were split from,
             which is what fails if the split is truncated, the delimiter is
-            wrong or a position is transposed. concat_ws skips nulls, so the
+            wrong or a position is transposed. array_to_string skips nulls, so the
             codes carrying fewer than five segments reconstruct from their
             populated positions alone.
           arguments:
             expression: >
-              concat_ws(
-                '.',
+              array_to_string([
                 series_code_pos_1,
                 series_code_pos_2,
                 series_code_pos_3,
                 series_code_pos_4,
                 series_code_pos_5
-              ) = series_code
+              ], '.') = series_code
     columns:
       - name: debtor
         data_type: string
@@ -319,7 +318,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,5)
+        data_type: *double
         description: >
           Observed value of the series, in the units the series declares.
       - name: series_code_pos_1
@@ -833,7 +832,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,5)
+        data_type: *double
         description: >
           The observed value, unscaled. The IDS reports whole units of currency
           rather than millions, and the same column holds both trillion-dollar
@@ -909,7 +908,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,5)
+        data_type: *double
         description: The observed value, unscaled
         data_tests:
           - not_null
@@ -963,7 +962,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,5)
+        data_type: *double
         description: The observed value, in US dollars
         data_tests:
           - not_null
@@ -997,7 +996,7 @@ models:
             downloads all six, so the provenance must name all six. Fails if the
             download list and the provenance fall out of step.
           arguments:
-            expression: "len(str_split(source_data_url, ',')) = 6"
+            expression: "length(source_data_url) - length(replace(source_data_url, ',', '')) = 5"
     columns:
       - name: name
         data_type: string
@@ -1040,7 +1039,7 @@ models:
         description: How often the World Bank publishes, as an ISO 8601 duration
         data_tests:
           - not_null
-      - name: source_release_date
+      - name: imported_source_release_date
         data_type: string
         description: Date the World Bank published the IDS release, as YYYY-MM-DD
         data_tests:

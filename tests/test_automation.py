@@ -1,10 +1,13 @@
 from collections.abc import Set
-from functools import cache
 
 import dagster as dg
 import pytest
 
-from dfo_pipelines.definitions import defs
+from dfo_pipelines.defs.sensors import automation_sensor_default_status
+from dfo_pipelines.orchestration.automation import (
+    EAGER_ON_DEPS_OR_CODE_CHANGE_WHEN_CHECKS_PASS,
+)
+from tests.helpers import project_definitions
 
 SENSOR_NAME = "automation_condition_sensor"
 
@@ -17,7 +20,17 @@ SHARED_MAPPING_KEYS = {
     STAT_TYPE_MAPPING_KEY,
 }
 
+ONTOLOGY_SOURCE_KEY = dg.AssetKey("dfo_ontology_source")
+ONTOLOGY_LANDING_KEY = dg.AssetKey("dfo_ontology_landing")
 ONTOLOGY_RAW_TABLE_KEY = dg.AssetKey("dfo_ontology_raw_code_mapping_table")
+ONTOLOGY_EXPORT_KEY = dg.AssetKey("dfo_ontology_dc_export")
+
+DFO_ONTOLOGY_ASSET_KEYS = {
+    ONTOLOGY_SOURCE_KEY,
+    ONTOLOGY_LANDING_KEY,
+    ONTOLOGY_RAW_TABLE_KEY,
+    ONTOLOGY_EXPORT_KEY,
+}
 
 # What code_mapping waits on: the compiled export, now loaded as a table, and
 # the two seeds holding the mappings the ontology has not adopted yet and the
@@ -32,7 +45,7 @@ IDS_MEASURE_MAPPING_KEY = dg.AssetKey(["world_bank_ids", "ids_measure_mapping"])
 IDS_UNIT_MAPPING_KEY = dg.AssetKey(["world_bank_ids", "ids_unit_mapping"])
 
 IDS_SOURCE_KEY = dg.AssetKey("world_bank_ids_source")
-IDS_RAW_FILE_KEY = dg.AssetKey("world_bank_ids_raw_file")
+IDS_LANDING_KEY = dg.AssetKey("world_bank_ids_landing")
 IDS_RAW_TABLE_KEY = dg.AssetKey("world_bank_ids_raw_table")
 IDS_RAW_METADATA_KEY = dg.AssetKey("world_bank_ids_raw_metadata")
 IDS_EXPORT_KEY = dg.AssetKey("world_bank_ids_dc_export")
@@ -56,7 +69,7 @@ IDS_DBT_MODEL_KEYS = {
 
 IDS_ASSET_KEYS = {
     IDS_SOURCE_KEY,
-    IDS_RAW_FILE_KEY,
+    IDS_LANDING_KEY,
     IDS_RAW_TABLE_KEY,
     IDS_RAW_METADATA_KEY,
     IDS_EXPORT_KEY,
@@ -74,25 +87,25 @@ IDS_PARENT_KEYS = {
 }
 
 CRS_SOURCE_KEY = dg.AssetKey("oecd_dac_crs_source")
-CRS_RAW_FILE_KEY = dg.AssetKey("oecd_dac_crs_raw_file")
+CRS_LANDING_KEY = dg.AssetKey("oecd_dac_crs_landing")
 CRS_RAW_TABLE_KEY = dg.AssetKey("oecd_dac_crs_raw_table")
 CRS_RAW_METADATA_KEY = dg.AssetKey("oecd_dac_crs_raw_metadata")
 CRS_EXPORT_KEY = dg.AssetKey("oecd_dac_crs_dc_export")
 
 DAC1_SOURCE_KEY = dg.AssetKey("oecd_dac1_source")
-DAC1_RAW_FILE_KEY = dg.AssetKey("oecd_dac1_raw_file")
+DAC1_LANDING_KEY = dg.AssetKey("oecd_dac1_landing")
 DAC1_RAW_TABLE_KEY = dg.AssetKey("oecd_dac1_raw_table")
 DAC1_RAW_METADATA_KEY = dg.AssetKey("oecd_dac1_raw_metadata")
 DAC1_EXPORT_KEY = dg.AssetKey("oecd_dac1_dc_export")
 
 DAC2A_SOURCE_KEY = dg.AssetKey("oecd_dac2a_source")
-DAC2A_RAW_FILE_KEY = dg.AssetKey("oecd_dac2a_raw_file")
+DAC2A_LANDING_KEY = dg.AssetKey("oecd_dac2a_landing")
 DAC2A_RAW_TABLE_KEY = dg.AssetKey("oecd_dac2a_raw_table")
 DAC2A_RAW_METADATA_KEY = dg.AssetKey("oecd_dac2a_raw_metadata")
 DAC2A_EXPORT_KEY = dg.AssetKey("oecd_dac2a_dc_export")
 
 DAC2B_SOURCE_KEY = dg.AssetKey("oecd_dac2b_source")
-DAC2B_RAW_FILE_KEY = dg.AssetKey("oecd_dac2b_raw_file")
+DAC2B_LANDING_KEY = dg.AssetKey("oecd_dac2b_landing")
 DAC2B_RAW_TABLE_KEY = dg.AssetKey("oecd_dac2b_raw_table")
 DAC2B_RAW_METADATA_KEY = dg.AssetKey("oecd_dac2b_raw_metadata")
 DAC2B_EXPORT_KEY = dg.AssetKey("oecd_dac2b_dc_export")
@@ -113,7 +126,7 @@ CRS_DBT_MODEL_KEYS = {
 
 CRS_ASSET_KEYS = {
     CRS_SOURCE_KEY,
-    CRS_RAW_FILE_KEY,
+    CRS_LANDING_KEY,
     CRS_RAW_TABLE_KEY,
     CRS_RAW_METADATA_KEY,
     CRS_EXPORT_KEY,
@@ -135,7 +148,7 @@ DAC1_DBT_MODEL_KEYS = {
 
 DAC1_ASSET_KEYS = {
     DAC1_SOURCE_KEY,
-    DAC1_RAW_FILE_KEY,
+    DAC1_LANDING_KEY,
     DAC1_RAW_TABLE_KEY,
     DAC1_RAW_METADATA_KEY,
     DAC1_EXPORT_KEY,
@@ -162,7 +175,7 @@ DAC2A_DBT_MODEL_KEYS = {
 
 DAC2A_ASSET_KEYS = {
     DAC2A_SOURCE_KEY,
-    DAC2A_RAW_FILE_KEY,
+    DAC2A_LANDING_KEY,
     DAC2A_RAW_TABLE_KEY,
     DAC2A_RAW_METADATA_KEY,
     DAC2A_EXPORT_KEY,
@@ -189,7 +202,7 @@ DAC2B_DBT_MODEL_KEYS = {
 
 DAC2B_ASSET_KEYS = {
     DAC2B_SOURCE_KEY,
-    DAC2B_RAW_FILE_KEY,
+    DAC2B_LANDING_KEY,
     DAC2B_RAW_TABLE_KEY,
     DAC2B_RAW_METADATA_KEY,
     DAC2B_EXPORT_KEY,
@@ -203,19 +216,22 @@ DAC2B_PARENT_KEYS = SHARED_MAPPING_KEYS | {
 
 DFO_SKILLS_ASSET_KEYS = {
     dg.AssetKey("dfo_skills_source"),
-    dg.AssetKey("dfo_skills_raw_directory"),
+    dg.AssetKey("dfo_skills_landing"),
     dg.AssetKey("dfo_skills_dc_export"),
 }
 
-DFO_SHARED_LICENSE_TYPES_KEY = dg.AssetKey(["dfo_shared", "license_types"])
+DFO_SHARED_SEED_KEYS = {
+    dg.AssetKey(["dfo_shared", "license_types"]),
+    dg.AssetKey(["dfo_shared", "properties"]),
+}
 DFO_SHARED_EXPORT_KEY = dg.AssetKey("dfo_shared_dc_export")
 
-DFO_SHARED_ASSET_KEYS = {DFO_SHARED_LICENSE_TYPES_KEY, DFO_SHARED_EXPORT_KEY}
+DFO_SHARED_ASSET_KEYS = {*DFO_SHARED_SEED_KEYS, DFO_SHARED_EXPORT_KEY}
 
 CRS_PARENT_KEYS = SHARED_MAPPING_KEYS | {CRS_RAW_METADATA_KEY}
 
 IMS_SOURCE_KEY = dg.AssetKey("one_imputed_multilateral_sectors_source")
-IMS_RAW_FILE_KEY = dg.AssetKey("one_imputed_multilateral_sectors_raw_file")
+IMS_LANDING_KEY = dg.AssetKey("one_imputed_multilateral_sectors_landing")
 IMS_RAW_TABLE_KEY = dg.AssetKey("one_imputed_multilateral_sectors_raw_table")
 IMS_RAW_METADATA_KEY = dg.AssetKey("one_imputed_multilateral_sectors_raw_metadata")
 IMS_EXPORT_KEY = dg.AssetKey("one_imputed_multilateral_sectors_dc_export")
@@ -238,7 +254,7 @@ IMS_DBT_MODEL_KEYS = {
 
 IMS_ASSET_KEYS = {
     IMS_SOURCE_KEY,
-    IMS_RAW_FILE_KEY,
+    IMS_LANDING_KEY,
     IMS_RAW_TABLE_KEY,
     IMS_RAW_METADATA_KEY,
     IMS_EXPORT_KEY,
@@ -246,8 +262,23 @@ IMS_ASSET_KEYS = {
 
 IMS_PARENT_KEYS = SHARED_MAPPING_KEYS | {IMS_RAW_METADATA_KEY}
 
+CLIMATE_FINANCE_ASSET_KEYS = {
+    dg.AssetKey(f"one_climate_finance_{name}")
+    for name in (
+        "source",
+        "landing",
+        "raw_spending",
+        "raw_crdf_commitments",
+        "raw_btr_totals",
+        "raw_metadata",
+    )
+} | {
+    dg.AssetKey(f"{import_name}_dc_export")
+    for import_name in ("one_climate_finance", "oecd_crdf", "unfccc_btr")
+}
+
 WEO_SOURCE_KEY = dg.AssetKey("imf_weo_source")
-WEO_RAW_FILE_KEY = dg.AssetKey("imf_weo_raw_file")
+WEO_LANDING_KEY = dg.AssetKey("imf_weo_landing")
 WEO_RAW_TABLE_KEY = dg.AssetKey("imf_weo_raw_table")
 WEO_RAW_METADATA_KEY = dg.AssetKey("imf_weo_raw_metadata")
 WEO_EXPORT_KEY = dg.AssetKey("imf_weo_dc_export")
@@ -267,7 +298,7 @@ WEO_DBT_MODEL_KEYS = {dg.AssetKey(["imf_weo", name]) for name in WEO_DBT_MODEL_N
 
 WEO_ASSET_KEYS = {
     WEO_SOURCE_KEY,
-    WEO_RAW_FILE_KEY,
+    WEO_LANDING_KEY,
     WEO_RAW_TABLE_KEY,
     WEO_RAW_METADATA_KEY,
     WEO_EXPORT_KEY,
@@ -336,15 +367,9 @@ CONVERSION_TABLES_PARENT_KEYS = SHARED_MAPPING_KEYS | {
 }
 
 
-@cache
-def _project_definitions() -> dg.Definitions:
-    """The project's definitions, loaded as dg dev and dg check defs load them"""
-    return defs()
-
-
 def _project_sensors() -> list[dg.SensorDefinition]:
     """Every sensor the project's definitions declare"""
-    return list(_project_definitions().sensors or [])
+    return list(project_definitions().sensors or [])
 
 
 def _automation_sensor() -> dg.AutomationConditionSensorDefinition:
@@ -364,7 +389,7 @@ def _report_runs(
     Their checks are reported as passing, as a real run evaluates them, except
     `failed_check_keys`.
     """
-    graph = _project_definitions().resolve_asset_graph()
+    graph = project_definitions().resolve_asset_graph()
     for asset_key in materialized_keys:
         instance.report_runless_asset_event(
             dg.AssetMaterialization(asset_key=asset_key)
@@ -385,7 +410,7 @@ def _requested_counts(
     failed_check_keys: frozenset[dg.AssetCheckKey] = frozenset(),
 ) -> dict[str, int]:
     """Count what one automation tick requests after `materialized_keys` materialize"""
-    project = _project_definitions()
+    project = project_definitions()
     selection = dg.AssetSelection.assets(*requested_keys)
 
     with dg.DagsterInstance.ephemeral() as instance:
@@ -426,7 +451,7 @@ def _first_requested_ticks(
         dict[dg.AssetKey, int]: Every asset that was requested at least once,
         mapped to the 1-indexed tick it was first requested on.
     """
-    project = _project_definitions()
+    project = project_definitions()
     selection = dg.AssetSelection.assets(*asset_keys)
 
     first_requested_tick: dict[dg.AssetKey, int] = {}
@@ -471,6 +496,28 @@ def _first_requested_ticks(
     return first_requested_tick
 
 
+def test_every_source_is_observed_once_a_day() -> None:
+    """Test each observable source requests an observation on a daily cron
+
+    The sources are written by hand, so this is the one place their cadence is
+    pinned.
+    """
+    graph = project_definitions().resolve_asset_graph()
+    sources = [
+        graph.get(key)
+        for key in graph.get_all_asset_keys()
+        if graph.get(key).is_observable
+    ]
+
+    assert sources
+    assert {
+        source.key.to_user_string(): source.automation_condition for source in sources
+    } == {
+        source.key.to_user_string(): dg.AutomationCondition.on_cron("@daily")
+        for source in sources
+    }
+
+
 def test_automation_sensor_is_the_only_sensor() -> None:
     """Test the declared sensor is loaded, and that Dagster adds none of its own
 
@@ -481,14 +528,35 @@ def test_automation_sensor_is_the_only_sensor() -> None:
     assert [sensor.name for sensor in _project_sensors()] == [SENSOR_NAME]
 
 
-def test_automation_sensor_runs_by_default() -> None:
-    """Test the sensor starts without a manual UI toggle
+def test_automation_sensor_takes_its_default_status_from_the_environment() -> None:
+    """Test the sensor is built with the status the environment sets"""
+    assert _automation_sensor().default_status == automation_sensor_default_status()
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        (None, dg.DefaultSensorStatus.RUNNING),
+        ("STOPPED", dg.DefaultSensorStatus.STOPPED),
+    ],
+)
+def test_automation_sensor_runs_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+    configured: str | None,
+    expected: dg.DefaultSensorStatus,
+) -> None:
+    """Test the sensor starts without a manual UI toggle when nothing sets its status
 
     Sensor on/off state lives in a gitignored, per-environment schedules.db, so
     a sensor that is not default-running has to be found and switched on in
     every environment it is deployed to - so, check it defaults to RUNNING.
     """
-    assert _automation_sensor().default_status == dg.DefaultSensorStatus.RUNNING
+    if configured is None:
+        monkeypatch.delenv("AUTOMATION_SENSOR_DEFAULT_STATUS", raising=False)
+    else:
+        monkeypatch.setenv("AUTOMATION_SENSOR_DEFAULT_STATUS", configured)
+
+    assert automation_sensor_default_status() == expected
 
 
 @pytest.mark.parametrize(
@@ -501,9 +569,11 @@ def test_automation_sensor_runs_by_default() -> None:
         DAC1_ASSET_KEYS,
         DAC2A_ASSET_KEYS,
         DAC2B_ASSET_KEYS,
+        DFO_ONTOLOGY_ASSET_KEYS,
         DFO_SKILLS_ASSET_KEYS,
         DFO_SHARED_ASSET_KEYS,
         CONVERSION_TABLES_ASSET_KEYS,
+        CLIMATE_FINANCE_ASSET_KEYS,
     ],
     ids=[
         "crs",
@@ -513,9 +583,11 @@ def test_automation_sensor_runs_by_default() -> None:
         "dac1",
         "dac2a",
         "dac2b",
+        "dfo_ontology",
         "dfo_skills",
         "dfo_shared",
         "conversion_tables",
+        "climate_finance",
     ],
 )
 def test_automation_sensor_targets_the_automated_assets(
@@ -532,7 +604,7 @@ def test_automation_sensor_targets_the_automated_assets(
     sensor = _automation_sensor()
 
     selected = sensor.asset_selection.resolve(
-        _project_definitions().resolve_asset_graph()
+        project_definitions().resolve_asset_graph()
     )
 
     assert asset_keys <= selected
@@ -600,10 +672,8 @@ def test_ims_source_cascades_through_dbt_models_to_the_export() -> None:
     `one_imputed_multilateral_sectors_dc_export` requested too. The two shared
     mapping models, `code_mapping` and `stat_type_mapping`, are materialized
     here as a precondition rather than as part of the cascade under test: they
-    come from the ontology pipeline, whose root asset
-    `dfo_ontology_raw_directory` carries no automation condition, so a
-    deployment materializes it once by hand before any pipeline's dbt models
-    can run.
+    come from other pipelines, and the ontology's cascade into `code_mapping` is
+    tested on its own.
 
     `_first_requested_ticks` walks the cascade tick by tick rather than
     reporting every materialization up front, so it can record, for every
@@ -623,7 +693,7 @@ def test_ims_source_cascades_through_dbt_models_to_the_export() -> None:
 
     for key in (
         *IMS_DBT_MODEL_KEYS,
-        IMS_RAW_FILE_KEY,
+        IMS_LANDING_KEY,
         IMS_RAW_TABLE_KEY,
         IMS_RAW_METADATA_KEY,
     ):
@@ -748,18 +818,27 @@ def test_code_mapping_is_requested_once_its_parents_are_materialized() -> None:
     assert requested_counts == {CODE_MAPPING_KEY.to_user_string(): 1}
 
 
-def test_shared_export_is_requested_when_the_license_types_seed_updates() -> None:
-    """Test a re-seeded licence types table rebuilds the shared export"""
-    requested_counts = _requested_counts(
-        {DFO_SHARED_EXPORT_KEY}, {DFO_SHARED_LICENSE_TYPES_KEY}
+def test_ontology_source_cascades_to_the_code_mapping() -> None:
+    """Test an edit to the ontology rebuilds the code mapping every pipeline resolves against"""
+    first_requested_tick = _first_requested_ticks(
+        {ONTOLOGY_LANDING_KEY, ONTOLOGY_RAW_TABLE_KEY, CODE_MAPPING_KEY},
+        {ONTOLOGY_SOURCE_KEY} | (CODE_MAPPING_PARENT_KEYS - {ONTOLOGY_RAW_TABLE_KEY}),
+        max_ticks=5,
     )
+
+    assert CODE_MAPPING_KEY in first_requested_tick
+
+
+def test_shared_export_is_requested_when_its_seeds_update() -> None:
+    """Test re-seeded shared tables rebuild the shared export"""
+    requested_counts = _requested_counts({DFO_SHARED_EXPORT_KEY}, DFO_SHARED_SEED_KEYS)
 
     assert requested_counts == {DFO_SHARED_EXPORT_KEY.to_user_string(): 1}
 
 
 def test_dbt_translation_predicate_matches_intended_schemas() -> None:
     """Test the translation predicate automates only the intended dbt schemas"""
-    graph = _project_definitions().resolve_asset_graph()
+    graph = project_definitions().resolve_asset_graph()
 
     automated_dbt_schemas = {
         key.path[0]
@@ -776,6 +855,7 @@ def test_dbt_translation_predicate_matches_intended_schemas() -> None:
         "dfo_ontology",
         "one_imputed_multilateral_sectors",
         "one_conversion_tables",
+        "one_climate_finance",
         "imf_weo",
     }
 
@@ -783,7 +863,7 @@ def test_dbt_translation_predicate_matches_intended_schemas() -> None:
 @pytest.mark.parametrize(
     ("parent", "check_name", "child"),
     [
-        ("oecd_dac_crs_raw_file", "file_not_empty", "oecd_dac_crs_raw_table"),
+        ("oecd_dac_crs_landing", "files_not_empty", "oecd_dac_crs_raw_table"),
         ("oecd_dac_crs_raw_table", "table_not_empty", "oecd_dac_crs/stg_dac_crs"),
         (
             "oecd_dac_crs_raw_table",
@@ -818,9 +898,7 @@ def test_a_failed_blocking_check_stops_the_child_being_requested(
     each kind of edge is covered.
     """
     child_key = dg.AssetKey.from_user_string(child)
-    parent_keys = (
-        _project_definitions().resolve_asset_graph().get(child_key).parent_keys
-    )
+    parent_keys = project_definitions().resolve_asset_graph().get(child_key).parent_keys
     failed = dg.AssetCheckKey(dg.AssetKey.from_user_string(parent), check_name)
 
     assert _requested_counts({child_key}, set(parent_keys)) == {child: 1}
@@ -831,7 +909,7 @@ def test_a_failed_blocking_check_stops_the_child_being_requested(
 
 def test_a_failed_check_recovers_on_new_upstream_data() -> None:
     """Test new upstream data requests a failed parent and its child on one tick"""
-    project = _project_definitions()
+    project = project_definitions()
     graph = project.resolve_asset_graph()
     upstream = dg.AssetKey("oecd_dac_crs_raw_table")
     parent = dg.AssetKey(["oecd_dac_crs", "stg_dac_crs"])
@@ -881,7 +959,7 @@ def test_the_imf_conversion_table_reads_no_dac1_asset() -> None:
     IMF and World Bank data. The DAC export reads the DAC1 chain, which shows the
     keys name assets that exist.
     """
-    graph = _project_definitions().resolve_asset_graph()
+    graph = project_definitions().resolve_asset_graph()
 
     def upstream(key: dg.AssetKey) -> Set[dg.AssetKey]:
         return dg.AssetSelection.assets(key).upstream().resolve(graph)
@@ -939,3 +1017,91 @@ def test_a_failed_rate_diagnostic_stops_every_export_reading_its_table(
         key.to_user_string(): 0 if key in stopped_export_keys else 1
         for key in export_keys
     }
+
+
+SYNTHETIC_PARENT_KEY = dg.AssetKey("parent")
+SYNTHETIC_PARENT_CHECK_KEY = dg.AssetCheckKey(SYNTHETIC_PARENT_KEY, "parent_check")
+SYNTHETIC_EXPORT_KEY = dg.AssetKey("export")
+
+
+def _synthetic_export_definitions(code_version: str) -> dg.Definitions:
+    """A parent with a blocking check, and an export at `code_version` below it"""
+
+    @dg.asset(key=SYNTHETIC_PARENT_KEY)
+    def parent() -> None: ...
+
+    @dg.asset_check(asset=parent, name=SYNTHETIC_PARENT_CHECK_KEY.name, blocking=True)
+    def parent_check() -> dg.AssetCheckResult:
+        return dg.AssetCheckResult(passed=True)
+
+    @dg.asset(
+        key=SYNTHETIC_EXPORT_KEY,
+        deps=[parent],
+        automation_condition=EAGER_ON_DEPS_OR_CODE_CHANGE_WHEN_CHECKS_PASS,
+        code_version=code_version,
+    )
+    def export() -> None: ...
+
+    return dg.Definitions(assets=[parent, export], asset_checks=[parent_check])
+
+
+def _report_parent_check(instance: dg.DagsterInstance, *, passed: bool) -> None:
+    """Report an evaluation of the parent's check, with no new materialization"""
+    instance.report_runless_asset_event(
+        dg.AssetCheckEvaluation(
+            asset_key=SYNTHETIC_PARENT_KEY,
+            check_name=SYNTHETIC_PARENT_CHECK_KEY.name,
+            passed=passed,
+        )
+    )
+
+
+def _export_requests(
+    instance: dg.DagsterInstance,
+    code_version: str,
+    previous: dg.EvaluateAutomationConditionsResult,
+) -> tuple[dg.EvaluateAutomationConditionsResult, int]:
+    """Tick with the export at `code_version`, returning the result and its requests"""
+    result = dg.evaluate_automation_conditions(
+        defs=_synthetic_export_definitions(code_version),
+        instance=instance,
+        cursor=previous.cursor,
+    )
+    return result, result.get_num_requested(SYNTHETIC_EXPORT_KEY)
+
+
+def _materialized_synthetic_graph(
+    instance: dg.DagsterInstance,
+) -> dg.EvaluateAutomationConditionsResult:
+    """Materialize the parent, with its check passing, then the export, at version 1"""
+    baseline = dg.evaluate_automation_conditions(
+        defs=_synthetic_export_definitions("1"), instance=instance
+    )
+    for key in (SYNTHETIC_PARENT_KEY, SYNTHETIC_EXPORT_KEY):
+        instance.report_runless_asset_event(dg.AssetMaterialization(asset_key=key))
+    _report_parent_check(instance, passed=True)
+    settled, requested = _export_requests(instance, "1", baseline)
+    assert requested == 0
+    return settled
+
+
+def test_a_new_code_version_requests_the_export_once() -> None:
+    """Test a changed code version alone requests an up-to-date export on one tick"""
+    with dg.DagsterInstance.ephemeral() as instance:
+        settled = _materialized_synthetic_graph(instance)
+        changed, requested_on_change = _export_requests(instance, "2", settled)
+        _, requested_after = _export_requests(instance, "2", changed)
+
+    assert (requested_on_change, requested_after) == (1, 0)
+
+
+def test_a_new_code_version_waits_for_the_parent_checks_to_pass() -> None:
+    """Test a version change during a failed blocking check is held until it passes"""
+    with dg.DagsterInstance.ephemeral() as instance:
+        settled = _materialized_synthetic_graph(instance)
+        _report_parent_check(instance, passed=False)
+        held, requested_while_failed = _export_requests(instance, "2", settled)
+        _report_parent_check(instance, passed=True)
+        _, requested_once_passed = _export_requests(instance, "2", held)
+
+    assert (requested_while_failed, requested_once_passed) == (0, 1)

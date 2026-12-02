@@ -16,7 +16,7 @@ select
     cast(donor_code as string) as donor_code,
     cast(channel_code as string) as channel_code,
     cast(year as integer) as year,
-    cast(value as decimal(38, 12)) as value,
+    cast(value as {{ dbt.type_float() }}) as value,
     case
         when
             allocation_status = 'unallocated'
@@ -30,6 +30,4 @@ select
         else cast(purpose_code as string)
     end as purpose_code
 from {{ source("one_imputed_multilateral_sectors", "raw_imputed_multilateral_sectors") }}
-where
-    allocation_status in ('imputed', 'stale_share', 'proxy', 'unallocated')
-    and {{ exclude_incomplete_years("one_imputed_multilateral_sectors") }}
+where allocation_status in ('imputed', 'stale_share', 'proxy', 'unallocated')

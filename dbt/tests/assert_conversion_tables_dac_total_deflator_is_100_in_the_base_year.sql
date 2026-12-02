@@ -20,12 +20,13 @@ with base_year_total as (
 )
 
 select 'no DAC Countries, Total deflator in the base year' as failure
-where not exists (select 1 from base_year_total)
+from (select count(*) as row_count from base_year_total) as counted
+where counted.row_count = 0
 
 union all
 
 select
-    'DAC Countries, Total deflator is ' || cast(deflator as varchar)
+    'DAC Countries, Total deflator is ' || cast(deflator as string)
     || ' in the base year' as failure
 from base_year_total
 where abs(deflator - 100) > 0.01

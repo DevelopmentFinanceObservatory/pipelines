@@ -6,7 +6,8 @@
         years, and so every converted value, unchanged. An entity with no deflator
         in the base year cannot be rebased and is left out. A rebased year is an
         estimate when either it or the base year is, because its value depends on
-        both.
+        both. A zero base-year deflator gives null deflators, which fail the
+        deflator's not_null test on both warehouses.
     -#}
     with base_year_deflators as (
         select
@@ -22,7 +23,7 @@
         deflators.year,
         deflators.is_estimate or base_year_deflators.base_year_is_estimate
             as is_estimate,
-        100 * deflators.deflator / base_year_deflators.base_year_deflator
+        100 * deflators.deflator / nullif(base_year_deflators.base_year_deflator, 0)
             as deflator
     from {{ deflators_unrebased }} as deflators
     inner join base_year_deflators

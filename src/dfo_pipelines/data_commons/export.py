@@ -6,16 +6,17 @@ provenance. The dbt models are the interface — every column a model emits is
 handed to the dcp-tools call that serialises it, so a pipeline publishes another
 property by adding a column rather than by changing this module.
 
-The module itself writes four properties onto every provenance: the pipeline
-documentation from the repository's docs directory, as markdown; the provenance
-model's `source_release_date` column, as `importedSourceReleaseDate`;
+The module itself writes three properties onto every provenance: the pipeline
+documentation from the repository's docs directory, as markdown;
 `lastDataRefreshDate`, the export's UTC date, unless the provenance model supplies
 one; and `conversionRecipe`, from `ExportSpec.conversion_recipe`. The recipe is a
 platform contract. dfo-apis refuses to convert a series whose provenance declares no
 recipe, so every export states its recipe, or that it has none, on its spec.
 """
 
+import hashlib
 import logging
+import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -25,12 +26,13 @@ from itertools import permutations
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 from dcp_tools import CustomDataManager
 from dcp_tools.custom_data.models.common import mint_dcid
-from duckdb import DuckDBPyConnection
 from upath import UPath
 
 from dfo_pipelines.data_commons.mcf import escape_markdown
+from dfo_pipelines.resources.warehouse import WarehouseResource
 
 # The observations are written one file per distinct value of this column. Every
 # pipeline's observation model carries the observation date in `date`, so the split
@@ -50,13 +52,20 @@ DOCUMENTATION_FILES = {
     "dataTransformationChangelog": "changelog.md",
 }
 
+
+def without_unreleased(markdown: str) -> str:
+    """`markdown` without its `## Unreleased` sections, which the release to `main` dates
+
+    The graph's readers accept only dated releases in a changelog.
+    """
+    sections = re.split(r"(?m)^(?=## )", markdown)
+    return "".join(
+        section for section in sections if not section.startswith("## Unreleased")
+    )
+
+
 # The provenance property `ExportSpec.conversion_recipe` is written onto.
 CONVERSION_RECIPE_PROPERTY = "conversionRecipe"
-
-# The provenance model column every pipeline emits, and the property it is written
-# onto.
-SOURCE_RELEASE_DATE_COLUMN = "source_release_date"
-SOURCE_RELEASE_DATE_PROPERTY = "importedSourceReleaseDate"
 
 
 class ConversionRecipe(StrEnum):
@@ -128,16 +137,16 @@ class ExportSpec:
         provenance_column_to_property: Maps a provenance model column to an
             ontology property `add_provenance` has no keyword argument for, e.g.
             `deflator_base_year` to `deflatorBaseYear`. The column must hold an
-            integer or a string; `export_bundle` raises `ValueError` for anything
-            else, since `add_provenance` writes the value into the MCF as given.
+            integer, a string or NULL, which leaves the property off;
+            `export_bundle` raises `ValueError` for anything else, since
+            `add_provenance` writes the value into the MCF as given.
             Every other provenance column must be an `add_provenance` keyword.
 
     Raises:
         ValueError: If `provenance_column_to_property` maps a column onto
-            `conversionRecipe`, `importedSourceReleaseDate`, `lastDataRefreshDate`
-            or a property the export writes from `DOCUMENTATION_FILES`, if there is
-            no observation input, or if one input's file pattern would match
-            another's files.
+            `conversionRecipe`, `lastDataRefreshDate` or a property the export
+            writes from `DOCUMENTATION_FILES`, if there is no observation input,
+            or if one input's file pattern would match another's files.
     """
 
     import_name: str
@@ -157,16 +166,14 @@ class ExportSpec:
     def __post_init__(self) -> None:
         reserved = DOCUMENTATION_FILES.keys() | {
             CONVERSION_RECIPE_PROPERTY,
-            SOURCE_RELEASE_DATE_PROPERTY,
             "lastDataRefreshDate",
         }
         clashes = sorted(set(self.provenance_column_to_property.values()) & reserved)
         if clashes:
             raise ValueError(
                 f"{self.import_name}: provenance_column_to_property maps onto "
-                f"{clashes}, which the export writes from conversion_recipe, "
-                f"{SOURCE_RELEASE_DATE_COLUMN}, the export date and the "
-                "documentation files"
+                f"{clashes}, which the export writes from conversion_recipe, the "
+                "export date and the documentation files"
             )
         if not self.observation_inputs:
             raise ValueError(f"{self.import_name}: no observation inputs")
@@ -187,6 +194,16 @@ class ExportSpec:
         """
         return mint_dcid(prefix="provenance", token=self.provenance_dcid)
 
+    @property
+    def documentation_version(self) -> str:
+        """Hex sha256 of the `DOCUMENTATION_FILES` alone, not of the export code"""
+        digest = hashlib.sha256()
+        for file_name in DOCUMENTATION_FILES.values():
+            content = (self.docs_dir / file_name).read_bytes()
+            # The length prefix keeps text moved between files from hashing the same.
+            digest.update(len(content).to_bytes(8, "big") + content)
+        return digest.hexdigest()
+
 
 @dataclass(frozen=True, kw_only=True)
 class ExportMetadata:
@@ -201,11 +218,6 @@ class ExportMetadata:
     observation_count: int
     statvar_count: int
     observation_file_count: int
-
-
-def get_model_rows(connection: DuckDBPyConnection, model: str) -> list[dict[str, Any]]:
-    """Retrieves every row of a model as a dict, keyed on column name"""
-    return connection.sql(f"select * from {model}").to_arrow_table().to_pylist()
 
 
 def _provenance_property_value(column: str, value: Any) -> str:
@@ -229,29 +241,47 @@ def _file_pattern(stem: str) -> str:
     return f"{stem}_*.csv"
 
 
-def _observation_file_name(stem: str, partition: Any) -> str:
-    """Name of the file holding one partition of one observation model"""
-    return f"{stem}_{partition}.csv"
+def _write_statvars_csv(rows: list[dict[str, Any]], path: Path) -> None:
+    """Write `rows` to `path` as CSV, sorted ascending on every column in order,
+    nulls last"""
+    statvars = pd.DataFrame(rows)
+    statvars.sort_values(list(statvars.columns)).to_csv(path, index=False)
+
+
+def export_manager(
+    manager: CustomDataManager, out_dir: UPath, *, validate_data: bool = False
+) -> None:
+    """Write `manager`'s config, MCF and data into `out_dir`, which may be remote
+
+    `export_all` writes only to local disk, so the files are staged in a temporary
+    directory and then copied across.
+
+    For a manager built by hand. `export_bundle` builds one from an `ExportSpec` and
+    writes it through this function.
+    """
+    with tempfile.TemporaryDirectory() as staging_dir:
+        manager.export_all(staging_dir, validate_data=validate_data)
+        for path in Path(staging_dir).rglob("*"):
+            if path.is_file():
+                (out_dir / path.relative_to(staging_dir).as_posix()).write_bytes(
+                    path.read_bytes()
+                )
 
 
 def export_bundle(
     spec: ExportSpec,
     *,
-    connection: DuckDBPyConnection,
+    warehouse: WarehouseResource,
     out_dir: UPath,
     log: logging.Logger,
 ) -> ExportMetadata:
     """Write the models named by `spec` to `out_dir` as a Data Commons import bundle.
 
-    `export_all` empties `out_dir` before writing the config and the MCF, so the
-    bundle carries only what this export wrote — and so the observations are written
-    after it, while everything the config records is registered before it.
-
     Args:
         spec: Models to read, and how their columns map onto Data Commons
             properties.
-        connection: Connection to the database holding the models.
-        out_dir: Directory the bundle is written to.
+        warehouse: Warehouse holding the models.
+        out_dir: Existing directory the bundle is written to.
         log: Logger to use, e.g. an asset's `context.log`.
 
     Returns:
@@ -259,37 +289,32 @@ def export_bundle(
 
     Raises:
         ValueError: If the provenance or source model does not hold exactly one
-            row, the provenance model lacks `source_release_date` or a column
-            `spec.provenance_column_to_property` maps, it holds a value in one
+            row, the provenance model lacks a column
+            `spec.provenance_column_to_property` maps or holds a value in one
             that `_provenance_property_value` refuses, or a written observation
             file matches other than exactly one observation input's pattern.
         FileNotFoundError: If `spec.docs_dir` is missing a documentation file.
     """
     log.info("Generating Data Commons export...")
 
-    log.debug("Creating output directory")
-    out_dir.mkdir(parents=True, exist_ok=True)
-
     manager = CustomDataManager()
     manager.set_import_name(spec.import_name)
 
     if spec.source_model is not None:
         log.info("Registering Source nodes")
-        (source,) = get_model_rows(connection, spec.source_model)
+        (source,) = warehouse.get_rows(spec.source_model)
         manager.add_source(**source)
 
     log.info("Registering Provenance nodes")
-    (provenance,) = get_model_rows(connection, spec.provenance_model)
-    column_to_property = spec.provenance_column_to_property | {
-        SOURCE_RELEASE_DATE_COLUMN: SOURCE_RELEASE_DATE_PROPERTY
-    }
-    if missing := column_to_property.keys() - provenance.keys():
+    (provenance,) = warehouse.get_rows(spec.provenance_model)
+    if missing := spec.provenance_column_to_property.keys() - provenance.keys():
         raise ValueError(
             f"{spec.provenance_model} lacks the mapped columns {sorted(missing)}"
         )
     mapped_properties = {
-        property_name: _provenance_property_value(column, provenance.pop(column))
-        for column, property_name in column_to_property.items()
+        property_name: _provenance_property_value(column, value)
+        for column, property_name in spec.provenance_column_to_property.items()
+        if (value := provenance.pop(column)) is not None
     }
     recipe = (
         {}
@@ -297,7 +322,9 @@ def export_bundle(
         else {CONVERSION_RECIPE_PROPERTY: spec.conversion_recipe.value}
     )
     documentation = {
-        name: escape_markdown((spec.docs_dir / file_name).read_text())
+        name: escape_markdown(
+            without_unreleased((spec.docs_dir / file_name).read_text())
+        )
         for name, file_name in DOCUMENTATION_FILES.items()
     }
     provenance.setdefault(
@@ -311,18 +338,17 @@ def export_bundle(
 
     log.info("Registering StatisticalVariable nodes")
     with tempfile.TemporaryDirectory() as staging_dir:
-        statvars_csv = Path(staging_dir) / "statvars.csv"
-        (statvar_count,) = connection.execute(
-            f"copy (select * from {spec.statvar_model} order by all) to ?"
-            " (format csv, header)",
-            [str(statvars_csv)],
-        ).fetchall()[0]
-        manager.add_variables_to_mcf_from_csv(
-            statvars_csv,
-            column_to_property_mapping=spec.statvar_column_to_property,
-            csv_options=spec.statvar_csv_options,
-            ignore_columns=list(spec.statvar_ignore_columns),
-        )
+        statvars = warehouse.get_rows(spec.statvar_model)
+        # A model with no rows gives no columns to write a header from.
+        if statvars:
+            statvars_csv = Path(staging_dir) / "statvars.csv"
+            _write_statvars_csv(statvars, statvars_csv)
+            manager.add_variables_to_mcf_from_csv(
+                statvars_csv,
+                column_to_property_mapping=spec.statvar_column_to_property,
+                csv_options=spec.statvar_csv_options,
+                ignore_columns=list(spec.statvar_ignore_columns),
+            )
         manager.add_mcf_file(
             file_name="*.mcf",
             provenance=spec.provenance_dcid,
@@ -338,34 +364,20 @@ def export_bundle(
         )
 
     log.info("Writing MCF files")
-    manager.export_all(str(out_dir), validate_data=True)
+    export_manager(manager, out_dir, validate_data=True)
 
     log.info("Writing observations")
     observation_count = 0
-    observation_file_count = 0
-    written_files = []
     for observations in spec.observation_inputs:
-        partitions = connection.sql(
-            f"""
-                select {PARTITION_COLUMN}, count(*)
-                from {observations.model}
-                group by {PARTITION_COLUMN}
-                order by {PARTITION_COLUMN}
-                """
-        ).fetchall()
-        for partition, partition_count in partitions:
-            observations_file = _observation_file_name(
-                observations.file_stem, partition
-            )
-            connection.sql(
-                f"select * from {observations.model} where {PARTITION_COLUMN} = ?"
-                " order by all",
-                params=[partition],
-            ).write_csv(str(out_dir / observations_file), header=True)
-            log.debug(f"Wrote {partition_count} observations to {observations_file}")
-            written_files.append(observations_file)
-        observation_count += sum(count for _, count in partitions)
-        observation_file_count += len(partitions)
+        rows = warehouse.write_csv(
+            observations.model,
+            directory=str(out_dir),
+            file_stem=observations.file_stem,
+            partition_column=PARTITION_COLUMN,
+        )
+        log.debug(f"Wrote {rows} observations of {observations.model}")
+        observation_count += rows
+    written_files = sorted(path.name for path in out_dir.glob("*.csv"))
 
     # Each file must be imported once, under its own input's column mapping.
     patterns = [_file_pattern(inputs.file_stem) for inputs in spec.observation_inputs]
@@ -380,6 +392,6 @@ def export_bundle(
 
     return ExportMetadata(
         observation_count=observation_count,
-        statvar_count=statvar_count,
-        observation_file_count=observation_file_count,
+        statvar_count=len(statvars),
+        observation_file_count=len(written_files),
     )

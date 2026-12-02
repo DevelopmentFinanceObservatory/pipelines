@@ -8,15 +8,13 @@ select
     cast(finance_t as string) as finance_t,
     cast(aid_t as string) as aid_t,
     cast(purpose_code as string) as purpose_code,
-    cast(usd_commitment as decimal(38, 12)) as usd_commitment,
-    cast(usd_disbursement as decimal(38, 12)) as usd_disbursement,
-    cast(usd_received as decimal(38, 12)) as usd_received,
-    cast(usd_grant_equiv as decimal(38, 12)) as usd_grant_equiv
+    cast(usd_commitment as {{ dbt.type_float() }}) as usd_commitment,
+    cast(usd_disbursement as {{ dbt.type_float() }}) as usd_disbursement,
+    cast(usd_received as {{ dbt.type_float() }}) as usd_received,
+    cast(usd_grant_equiv as {{ dbt.type_float() }}) as usd_grant_equiv
 from {{ source("oecd_dac_crs", "raw_dac_crs") }}
 -- bi_multi = 2 rows are a donor's core contributions to multilateral
 -- organisations, which the multilateral then spends and reports under its own
 -- provider code, so counting both counts the same money twice. The OECD
 -- instructs that they be excluded; a null bi_multi is kept.
-where
-    bi_multi is distinct from 2
-    and {{ exclude_incomplete_years("oecd_dac_crs") }}
+where bi_multi is distinct from 2

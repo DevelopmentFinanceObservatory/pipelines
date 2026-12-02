@@ -97,16 +97,16 @@ models:
                 to: ref('dac_purpose_code_codelist')
                 field: code
       - name: usd_commitment
-        data_type: decimal(38,12)
+        data_type: &double "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
         description: Commitment in current USD
       - name: usd_disbursement
-        data_type: decimal(38,12)
+        data_type: *double
         description: Gross disbursement in current USD
       - name: usd_received
-        data_type: decimal(38,12)
+        data_type: *double
         description: Amount received in current USD
       - name: usd_grant_equiv
-        data_type: decimal(38,12)
+        data_type: *double
         description: Grant equivalent in current USD
   - name: int_dac_crs_resolved
     description: CRS microdata with the reporting provider and the recipient replaced by their DCIDs
@@ -151,16 +151,16 @@ models:
         data_tests:
           - not_null
       - name: usd_commitment
-        data_type: decimal(38,12)
+        data_type: *double
         description: Commitment in current USD
       - name: usd_disbursement
-        data_type: decimal(38,12)
+        data_type: *double
         description: Gross disbursement in current USD
       - name: usd_received
-        data_type: decimal(38,12)
+        data_type: *double
         description: Amount received in current USD
       - name: usd_grant_equiv
-        data_type: decimal(38,12)
+        data_type: *double
         description: Grant equivalent in current USD
   - name: int_dac_crs_unified
     description: >
@@ -277,7 +277,7 @@ models:
               arguments:
                 values: [face_value, grant_equivalent]
       - name: value
-        data_type: decimal(38,12)
+        data_type: *double
         description: Sum of the source amounts for this combination of dimensions
         data_tests:
           - not_null
@@ -387,7 +387,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,12)
+        data_type: *double
         description: The observed amount
         data_tests:
           - not_null
@@ -513,7 +513,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(18,2)
+        data_type: *double
         description: >
           The observed amount, in whole units of the currency the unit names. The CRS
           reports in millions, so this is the source figure scaled up.
@@ -587,7 +587,7 @@ models:
           their mean. next_source_release_date carries the exact month.
         data_tests:
           - not_null
-      - name: source_release_date
+      - name: imported_source_release_date
         data_type: string
         description: Date the OECD published the CRS release, as YYYY-MM-DD
         data_tests:
@@ -617,6 +617,14 @@ models:
         description: Latest year the observations cover, read from them, as an ISO 8601 year
         data_tests:
           - not_null
+      - name: partial_observation_date
+        data_type: string
+        description: Year the import holds only part of the source's data for, as an ISO 8601 year; null when no year is partial
+        data_tests:
+          - partial_year_matches_reporter_coverage:
+              arguments:
+                staged: ref('stg_dac_crs')
+                reporter: donor_code
       - name: license_attribution
         data_type: string
         description: >

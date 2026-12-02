@@ -3,13 +3,22 @@ name: CI
 # Runs on every pull request, including a stacked one whose base is another
 # feature branch, and skips while the pull request is a draft. `ready_for_review` is in the types so that marking it ready starts
 # the run: without it the skipped jobs would stand as passing required checks
-# on the commit and nothing would have tested it. `lint` and `test` are the
-# required checks on both branches, which require the head to be up to date
-# with its base, so the tree a merge produces is the tree these jobs tested and
-# a push run would repeat them.
+# on the commit and nothing would have tested it. `lint`, `test` and
+# `dbt-build` are the required checks on both branches, which require the head
+# to be up to date with its base, so the tree a merge produces is the tree these
+# jobs tested and a push run would repeat them.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+env:
+  # Every uv command uses uv.lock as committed and fails if it is stale.
+  UV_LOCKED: "1"
+  # dbt and Dagster run against the local DuckDB warehouse.
+  DFO_ENVIRONMENT: local
 
 jobs:
   lint:
@@ -33,27 +42,36 @@ jobs:
         run: uv python install '3.13'
 
       - name: Install dependencies
-        run: uv sync --frozen
+        run: uv sync
 
       - name: Install dbt dependencies
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: uv run dbt deps --project-dir dbt/ --profiles-dir dbt/
 
-      - name: Run ruff check
-        run: uv run ruff check .
+      - name: Cache pre-commit
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/pre-commit
+          key: ${{ runner.os }}-pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pre-commit-
 
-      - name: Run ruff format check
-        run: uv run ruff format --check .
-
-      - name: Run ty
-        run: uv run ty check
-
-      - name: Run sqlfluff lint
+      # UV_NO_ENV_FILE makes the sqlfluff hook ignore `--env-file .env`, absent in CI.
+      - name: Run pre-commit hooks
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
-        run: uv run sqlfluff lint dbt/models --dialect duckdb
+          UV_NO_ENV_FILE: "1"
+        run: uv run pre-commit run --all-files --show-diff-on-failure
 
+      # A release to main dates every changelog entry written as "Unreleased" on dev.
+      - name: Check every changelog entry is dated
+        if: github.base_ref == 'main'
+        run: |
+          if grep -rn --include=changelog.md '^## Unreleased' docs/; then
+            echo "Replace 'Unreleased' with the release date in the entries above."
+            exit 1
+          fi
 
   test:
     if: github.event.pull_request.draft != true
@@ -76,7 +94,51 @@ jobs:
         run: uv python install '3.13'
 
       - name: Install dependencies
-        run: uv sync --frozen
+        run: uv sync
+
+      - name: Install dbt dependencies
+        env:
+          DUCKDB_PATH: /tmp/ci.duckdb
+        run: uv run dbt deps --project-dir dbt/ --profiles-dir dbt/
+
+      # Writes the manifest the project's definitions load.
+      - name: Parse dbt project
+        env:
+          DUCKDB_PATH: /tmp/ci.duckdb
+        run: uv run dbt parse --project-dir dbt/ --profiles-dir dbt/
+
+      - name: Run tests
+        run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term --ignore=tests/defs/dbt_ingest/test_defs.py
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v6
+        with:
+          files: ./coverage.xml
+
+  # The row-count test materializes every dbt model through Dagster, running
+  # their data, source and singular tests.
+  dbt-build:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.1.0
+
+      - name: Cache uv
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/uv
+          key: ${{ runner.os }}-uv-${{ hashFiles('uv.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-uv-
+
+      - name: Set up Python 3.13
+        run: uv python install '3.13'
+
+      - name: Install dependencies
+        run: uv sync
 
       - name: Install dbt dependencies
         env:
@@ -88,16 +150,27 @@ jobs:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: uv run dg check defs
 
-      - name: Load test data
-        run: uv run duckdb /tmp/ci.duckdb < scripts/load_ci_fixtures.sql
-
-      - name: Check dbt models build
+      # Dagster's dbt build skips these, since it runs only tests attached to its assets.
+      - name: Run dbt macro tests
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
-        run: uv run dbt build --project-dir dbt/ --profiles-dir dbt/
+        run: >-
+          uv run dbt test --project-dir dbt/ --profiles-dir dbt/
+          --select "path:tests/test_*"
+          --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
 
-      - name: Run tests
-        run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term
+      # Unit tests read their inputs' columns, so the models are built first with no rows.
+      - name: Run dbt unit tests
+        env:
+          DUCKDB_PATH: /tmp/ci.duckdb
+        run: |
+          uv run python -c "import duckdb, os, pathlib; duckdb.connect(os.environ['DUCKDB_PATH']).execute(pathlib.Path('scripts/load_ci_fixtures.sql').read_text())"
+          uv run dbt build --project-dir dbt/ --profiles-dir dbt/ --empty --resource-type seed --resource-type model
+          uv run dbt test --project-dir dbt/ --profiles-dir dbt/ --select "test_type:unit" \
+            --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
+
+      - name: Run the row-count test
+        run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term tests/defs/dbt_ingest/test_defs.py
 
       - name: Upload coverage
         uses: codecov/codecov-action@v6

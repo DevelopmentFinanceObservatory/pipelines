@@ -1,14 +1,28 @@
+from collections.abc import Mapping
 from contextlib import ExitStack
-from datetime import datetime
+from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
-from typing import Self
+from types import MappingProxyType
+from typing import Any, Self
 
 import dagster as dg
-import numpy as np
-import pandas as pd
+import duckdb
 from dagster_duckdb import DuckDBResource
 
-from dfo_pipelines.defs.resources import UPathFileStoreResource
+from dfo_pipelines.definitions import defs
+from dfo_pipelines.resources.file_store import UPathFileStoreResource
+from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
+
+# Instant the `download_clock` fixture stamps each download with. Late enough in
+# the UTC day that any zone east of UTC has moved to the next date.
+DOWNLOADED_AT = datetime(2026, 8, 3, 23, 47, 5, tzinfo=UTC)
+
+
+@cache
+def project_definitions() -> dg.Definitions:
+    """The project's definitions, loaded as dg dev and dg check defs load them"""
+    return defs()
 
 
 def meta[T](result: dg.MaterializeResult, key: str, kind: type[T]) -> T:
@@ -18,39 +32,101 @@ def meta[T](result: dg.MaterializeResult, key: str, kind: type[T]) -> T:
     return value
 
 
+def materialize_landing(
+    asset: dg.AssetsDefinition,
+    tmp_path: Path,
+    *,
+    resources: Mapping[str, Any] = MappingProxyType({}),
+    instance: dg.DagsterInstance | None = None,
+    raise_on_error: bool = True,
+) -> dg.ExecuteInProcessResult:
+    """Materialize a landing asset against a file store under `tmp_path`"""
+    return dg.materialize(
+        [asset],
+        resources={
+            "landing_file_store": UPathFileStoreResource(
+                base_path=str(tmp_path / "landing")
+            ),
+            "io_manager": dg.mem_io_manager,
+            **resources,
+        },
+        instance=instance,
+        raise_on_error=raise_on_error,
+    )
+
+
+def record_observation(
+    instance: dg.DagsterInstance,
+    source: dg.SourceAsset,
+    *,
+    data_version: str,
+    metadata: Mapping[str, Any],
+) -> None:
+    """Record an observation of the source, as its daily tick does"""
+    instance.report_runless_asset_event(
+        dg.AssetObservation(
+            asset_key=source.key,
+            metadata=metadata,
+            tags={"dagster/data_version": data_version},
+        )
+    )
+
+
+def materialization(result: dg.ExecuteInProcessResult) -> dg.AssetMaterialization:
+    """The one asset materialization the run recorded"""
+    [event] = result.get_asset_materialization_events()
+    return event.step_materialization_data.materialization
+
+
+def landed_directory(result: dg.ExecuteInProcessResult) -> Path:
+    """The landing directory the run's one materialization recorded"""
+    uri = materialization(result).metadata["dagster/uri"]
+    assert isinstance(uri, dg.TextMetadataValue)
+    return Path(uri.value)
+
+
+def exported_directory(result: object) -> Path:
+    """The bundle directory an export asset's result recorded"""
+    assert isinstance(result, dg.MaterializeResult)
+    return Path(meta(result, "dagster/uri", dg.TextMetadataValue).value)
+
+
+def check_outcomes(result: dg.ExecuteInProcessResult) -> dict[str, bool]:
+    """Whether each check the run evaluated passed, keyed on its name"""
+    return {
+        check.check_name: check.passed for check in result.get_asset_check_evaluations()
+    }
+
+
 def row_count(duckdb: DuckDBResource, table: str) -> int:
     """Number of rows in a database table"""
     with duckdb.get_connection() as connection:
         return connection.sql(f"select count(*) from {table}").fetchall()[0][0]
 
 
-def column_list(duckdb: DuckDBResource, table: str) -> list:
-    """List columns in a database table"""
-    with duckdb.get_connection() as connection:
-        return connection.sql(f"select * from {table}").columns
+def warehouse_with_tables(tmp_path: Path, *statements: str) -> DuckDBWarehouseResource:
+    """A DuckDB warehouse in `tmp_path` holding the tables `statements` create"""
+    database = str(tmp_path / "database.duckdb")
+    with duckdb.connect(database) as connection:
+        for statement in statements:
+            connection.execute(statement)
+    return DuckDBWarehouseResource(database=database)
 
 
-def list_first_row(duckdb: DuckDBResource, table: str) -> list:
-    """List first row in a database table"""
-    with duckdb.get_connection() as connection:
-        return (
-            connection.sql(f"select * from {table} limit 1")
-            .df()
-            .values.flatten()
-            .tolist()
-        )
-
-
-def list_parquet_columns(parquet_file: Path) -> list:
-    """List columns in a parquet file"""
-    return list(pd.read_parquet(parquet_file).columns.values)
-
-
-def list_parquet_first_row(parquet_file: Path) -> list:
-    """List first row in a parquet file"""
+def logged_messages(
+    assets: list[dg.AssetsDefinition],
+    resources: dict[str, object],
+    *,
+    instance: dg.DagsterInstance | None = None,
+) -> list[str]:
+    """The run log's messages from materializing the assets, other than event records"""
+    instance = instance or dg.DagsterInstance.ephemeral()
+    result = dg.materialize(assets, resources=resources, instance=instance)
+    assert result.success
     return [
-        x.item() if hasattr(x, "item") else x
-        for x in pd.read_parquet(parquet_file).iloc[0].replace({np.nan: None})
+        entry.user_message
+        for entry in instance.all_logs(result.run_id)
+        if entry.dagster_event is None
     ]
 
 
@@ -77,8 +153,12 @@ class AutomationHarness:
         self._raw_assets = raw_assets
         self._instance = dg.DagsterInstance.ephemeral()
         self._resources = {
-            "raw_file_store": UPathFileStoreResource(base_path=str(tmp_path / "raw")),
-            "duckdb": DuckDBResource(database=str(tmp_path / "database.duckdb")),
+            "landing_file_store": UPathFileStoreResource(
+                base_path=str(tmp_path / "landing")
+            ),
+            "warehouse": DuckDBWarehouseResource(
+                database=str(tmp_path / "database.duckdb")
+            ),
             **(resources or {}),
         }
         self._defs = dg.Definitions(
@@ -165,6 +245,7 @@ class AutomationHarness:
         )
         self._last_tick = result
         return {
-            asset.key.to_user_string(): result.get_num_requested(asset.key)
+            key.to_user_string(): result.get_num_requested(key)
             for asset in self._raw_assets
+            for key in asset.keys
         }

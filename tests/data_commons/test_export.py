@@ -6,10 +6,10 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
-import duckdb
 import pytest
-from duckdb import DuckDBPyConnection
+from dcp_tools import CustomDataManager
 from upath import UPath
 
 from dfo_pipelines.data_commons.export import (
@@ -19,7 +19,9 @@ from dfo_pipelines.data_commons.export import (
     ExportSpec,
     ObservationInput,
     export_bundle,
+    export_manager,
 )
+from tests.helpers import warehouse_with_tables
 
 LOG = logging.getLogger(__name__)
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -66,7 +68,7 @@ select
     'Source One (2026), Provenance One (accessed on 2026-03-04)'
         as license_attribution,
     'P1Y' as source_release_frequency,
-    '2026-02-15' as source_release_date,
+    '2026-02-15' as imported_source_release_date,
     '2026-06' as next_source_release_date,
     '2000' as earliest_observation_date,
     '2001' as latest_observation_date
@@ -120,7 +122,7 @@ select
     date::integer as date,
     entity1,
     entity2,
-    value::decimal(18, 5) as value,
+    value::double as value,
     unit
 from (values
     ('{ONE_CONSTRAINT_STATVAR}', 2000, 'Entity1', 'Entity2', 1.5, 'Unit1'),
@@ -153,22 +155,31 @@ from (values
 """
 
 
-def connect(tmp_path: Path) -> DuckDBPyConnection:
-    """A database holding the models the export reads, as a small fixture bundle"""
-    connection = duckdb.connect(str(tmp_path / "database.duckdb"))
-    connection.execute("create schema if not exists test_import")
-    connection.execute(PROVENANCE_SQL)
-    connection.execute(STATVARS_SQL)
-    connection.execute(OBSERVATIONS_SQL)
-    connection.execute(ABOUT_OBSERVATIONS_SQL)
-    return connection
+# The models the export reads, holding a small fixture bundle
+MODELS_SQL = (
+    "create schema if not exists test_import",
+    PROVENANCE_SQL,
+    STATVARS_SQL,
+    OBSERVATIONS_SQL,
+    ABOUT_OBSERVATIONS_SQL,
+)
+
+
+def bundle_directory(parent: Path) -> UPath:
+    """An empty bundle directory under `parent`, as `write_once_directory` gives"""
+    out_dir = UPath(parent / "bundle")
+    out_dir.mkdir()
+    return out_dir
 
 
 def run_export(tmp_path: Path) -> tuple[ExportMetadata, Path]:
     """Export the fixture bundle, returning the result and the directory written to"""
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
     metadata = export_bundle(
-        EXPORT_SPEC, connection=connect(tmp_path), out_dir=out_dir, log=LOG
+        EXPORT_SPEC,
+        warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
+        out_dir=out_dir,
+        log=LOG,
     )
     return metadata, Path(str(out_dir))
 
@@ -198,16 +209,50 @@ def test_export_bundle_writes_a_bundle(tmp_path: Path) -> None:
     )
 
 
-def test_export_bundle_clears_the_output_directory(tmp_path: Path) -> None:
-    """Test the export removes files an earlier export left in the directory"""
-    _, out_dir = run_export(tmp_path)
-    stale = out_dir / "observations_1999.csv"
-    stale.write_text("variable,date,entity1,entity2,value,unit\n")
+def test_export_bundle_writes_a_bundle_when_the_statvar_model_is_empty(
+    tmp_path: Path,
+) -> None:
+    """Test an export whose StatVars all exist elsewhere declares none"""
+    out_dir = bundle_directory(tmp_path)
 
-    metadata, _ = run_export(tmp_path)
+    metadata = export_bundle(
+        EXPORT_SPEC,
+        warehouse=warehouse_with_tables(
+            tmp_path, *MODELS_SQL, "delete from test_import.statvars"
+        ),
+        out_dir=out_dir,
+        log=LOG,
+    )
 
-    assert not stale.exists()
-    assert metadata.observation_file_count == 2
+    assert metadata.statvar_count == 0
+    assert statvar_nodes(Path(str(out_dir))) == {}
+
+
+def test_export_manager_writes_to_an_object_store() -> None:
+    """Test the config and MCF files land under a remote directory"""
+    manager = CustomDataManager()
+    manager.set_import_name("test_import")
+    manager.add_provenance(
+        dcid="dcid:provenance/Test", url="https://example.org", source="dcid:Test"
+    )
+    manager.add_mcf_file(file_name="*.mcf", provenance="dcid:provenance/Test")
+    out_dir = UPath(f"memory://{uuid4().hex}/bundle")
+
+    export_manager(manager, out_dir)
+
+    assert sorted(path.name for path in out_dir.iterdir()) == [
+        "config.json",
+        "custom_nodes.mcf",
+        "provenance.mcf",
+    ]
+    assert json.loads((out_dir / "config.json").read_text())["importName"] == (
+        "test_import"
+    )
+    assert (
+        (out_dir / "provenance.mcf")
+        .read_text()
+        .startswith("Node: dcid:provenance/Test\n")
+    )
 
 
 def test_export_bundle_writes_one_observations_file_per_partition(
@@ -218,7 +263,7 @@ def test_export_bundle_writes_one_observations_file_per_partition(
 
     assert (out_dir / "observations_2000.csv").read_text() == (
         "variable,date,entity1,entity2,value,unit\n"
-        f"{ONE_CONSTRAINT_STATVAR},2000,Entity1,Entity2,1.50000,Unit1\n"
+        f"{ONE_CONSTRAINT_STATVAR},2000,Entity1,Entity2,1.5,Unit1\n"
     )
     assert len((out_dir / "observations_2001.csv").read_text().splitlines()) == 3
 
@@ -231,14 +276,17 @@ def test_export_bundle_writes_the_same_bytes_whatever_the_row_order(
     for name, direction in (("stored_ascending", "asc"), ("stored_descending", "desc")):
         directory = tmp_path / name
         directory.mkdir()
-        connection = connect(directory)
-        for table in ("test_import.statvars", "test_import.observations"):
-            connection.execute(
+        warehouse = warehouse_with_tables(
+            directory,
+            *MODELS_SQL,
+            *(
                 f"create or replace table {table} as"
                 f" select * from {table} order by all {direction}"
-            )
-        out_dir = UPath(directory / "bundle")
-        export_bundle(EXPORT_SPEC, connection=connection, out_dir=out_dir, log=LOG)
+                for table in ("test_import.statvars", "test_import.observations")
+            ),
+        )
+        out_dir = bundle_directory(directory)
+        export_bundle(EXPORT_SPEC, warehouse=warehouse, out_dir=out_dir, log=LOG)
         out_dirs.append(Path(str(out_dir)))
 
     ascending, descending = out_dirs
@@ -280,9 +328,12 @@ def run_export_with_about_observations(tmp_path: Path) -> tuple[ExportMetadata, 
         observation_inputs=(OBSERVATIONS, ABOUT_OBSERVATIONS),
         constant_observation_properties={"observationPeriod": "P1Y"},
     )
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
     metadata = export_bundle(
-        spec, connection=connect(tmp_path), out_dir=out_dir, log=LOG
+        spec,
+        warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
+        out_dir=out_dir,
+        log=LOG,
     )
     return metadata, Path(str(out_dir))
 
@@ -371,8 +422,8 @@ def test_export_bundle_refuses_a_file_two_observation_patterns_match(
     with pytest.raises(ValueError, match=r"observations_2000\.csv matches"):
         export_bundle(
             spec,
-            connection=connect(tmp_path),
-            out_dir=UPath(tmp_path / "bundle"),
+            warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
+            out_dir=bundle_directory(tmp_path),
             log=LOG,
         )
 
@@ -390,8 +441,13 @@ def test_export_bundle_writes_constant_observation_properties_to_the_config(
     spec = dataclasses.replace(
         EXPORT_SPEC, constant_observation_properties={"observationPeriod": "P1Y"}
     )
-    out_dir = UPath(tmp_path / "bundle")
-    export_bundle(spec, connection=connect(tmp_path), out_dir=out_dir, log=LOG)
+    out_dir = bundle_directory(tmp_path)
+    export_bundle(
+        spec,
+        warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
+        out_dir=out_dir,
+        log=LOG,
+    )
 
     config = json.loads(Path(str(out_dir / "config.json")).read_text())
 
@@ -454,16 +510,17 @@ def test_export_bundle_omits_a_constraint_the_statvar_does_not_carry(
 
 def test_export_bundle_skips_a_statvar_column_the_spec_ignores(tmp_path: Path) -> None:
     """Test a column named in statvar_ignore_columns is not published as a property"""
-    connection = connect(tmp_path)
-    connection.execute(
-        "alter table test_import.statvars add column internal_flag boolean"
+    warehouse = warehouse_with_tables(
+        tmp_path,
+        *MODELS_SQL,
+        "alter table test_import.statvars add column internal_flag boolean",
+        "update test_import.statvars set internal_flag = true",
     )
-    connection.execute("update test_import.statvars set internal_flag = true")
 
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
     metadata = export_bundle(
         replace(EXPORT_SPEC, statvar_ignore_columns=("internal_flag",)),
-        connection=connection,
+        warehouse=warehouse,
         out_dir=out_dir,
         log=LOG,
     )
@@ -476,19 +533,17 @@ def test_export_bundle_does_not_coerce_a_numeric_looking_string(
     tmp_path: Path,
 ) -> None:
     """Test a string column holding a number stays a string through the CSV round-trip"""
-    connection = connect(tmp_path)
-    connection.execute(
-        "alter table test_import.statvars add column scaling_factor varchar"
-    )
-    connection.execute(
-        """
+    warehouse = warehouse_with_tables(
+        tmp_path,
+        *MODELS_SQL,
+        "alter table test_import.statvars add column scaling_factor varchar",
+        f"""
         update test_import.statvars set scaling_factor = '100'
-        where dcid = ?
+        where dcid = '{ONE_CONSTRAINT_STATVAR}'
         """,
-        [ONE_CONSTRAINT_STATVAR],
     )
 
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
     export_bundle(
         replace(
             EXPORT_SPEC,
@@ -498,7 +553,7 @@ def test_export_bundle_does_not_coerce_a_numeric_looking_string(
             },
             statvar_csv_options={"dtype": str},
         ),
-        connection=connection,
+        warehouse=warehouse,
         out_dir=out_dir,
         log=LOG,
     )
@@ -531,11 +586,11 @@ def test_export_bundle_writes_the_provenance_from_the_spec_and_model(
         'licenseAttribution: "Source One (2026), Provenance One '
         '(accessed on 2026-03-04)"\n'
         'lastDataRefreshDate: "2026-10-14"\n'
+        'importedSourceReleaseDate: "2026-02-15"\n'
         'nextSourceReleaseDate: "2026-06"\n'
         'sourceReleaseFrequency: "P1Y"\n'
         'earliestObservationDate: "2000"\n'
         'latestObservationDate: "2001"\n'
-        'importedSourceReleaseDate: "2026-02-15"\n'
         'dataTransformationDescription: "## Step one\\n\\nWhat the step does.\\n"\n'
         'dataTransformationChangelog: "## 2026-01-01\\n\\n### Added\\n\\n'
         '- Dataset added to the graph.\\n"'
@@ -551,11 +606,12 @@ def test_export_bundle_fails_before_writing_when_a_documentation_file_is_missing
     shutil.copytree(FIXTURES / "docs", docs_dir)
     (docs_dir / missing).unlink()
     out_dir = tmp_path / "bundle"
+    out_dir.mkdir()
 
     with pytest.raises(FileNotFoundError, match=missing):
         export_bundle(
             dataclasses.replace(EXPORT_SPEC, docs_dir=docs_dir),
-            connection=connect(tmp_path),
+            warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
             out_dir=UPath(out_dir),
             log=LOG,
         )
@@ -563,20 +619,92 @@ def test_export_bundle_fails_before_writing_when_a_documentation_file_is_missing
     assert not any(out_dir.iterdir())
 
 
+def spec_with_documentation(tmp_path: Path, name: str, texts: list[str]) -> ExportSpec:
+    """The fixture spec over a docs directory holding `texts`, one per file"""
+    docs_dir = tmp_path / name
+    docs_dir.mkdir()
+    for file_name, text in zip(DOCUMENTATION_FILES.values(), texts, strict=True):
+        (docs_dir / file_name).write_text(text)
+    return replace(EXPORT_SPEC, docs_dir=docs_dir)
+
+
+def documentation_texts() -> list[str]:
+    """One distinct text per documentation file"""
+    return [f"text {index}" for index in range(len(DOCUMENTATION_FILES))]
+
+
+# Each edit as the documentation texts before and after it.
+DOCUMENTATION_EDITS = {
+    **{
+        f"{file_name} changed": (
+            documentation_texts(),
+            [
+                f"{text} changed" if index == changed else text
+                for index, text in enumerate(documentation_texts())
+            ],
+        )
+        for changed, file_name in enumerate(DOCUMENTATION_FILES.values())
+    },
+    "text moved between files": (
+        ["ab", "c", *documentation_texts()[2:]],
+        ["a", "bc", *documentation_texts()[2:]],
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("original", "edited"), DOCUMENTATION_EDITS.values(), ids=DOCUMENTATION_EDITS
+)
+def test_documentation_version_changes_with_each_documentation_edit(
+    tmp_path: Path, original: list[str], edited: list[str]
+) -> None:
+    """Test an edit to any documentation file, or text moved between them, changes the version"""
+    before = spec_with_documentation(tmp_path, "before", original)
+    after = spec_with_documentation(tmp_path, "after", edited)
+
+    assert after.documentation_version != before.documentation_version
+
+
+def test_export_bundle_leaves_unreleased_changelog_entries_out(tmp_path: Path) -> None:
+    """Test an `Unreleased` release stays out of the provenance, and dated ones stay in"""
+    released = "## 2026-01-01\n\n### Added\n\n- Dataset added to the graph.\n"
+    unreleased = "## Unreleased Rounding\n\n### Fixed\n\n- Values rounded later.\n\n"
+    spec = spec_with_documentation(
+        tmp_path,
+        "docs",
+        ["## Step one\n\nWhat the step does.\n", unreleased + released],
+    )
+
+    export_bundle(
+        spec,
+        warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
+        out_dir=bundle_directory(tmp_path),
+        log=LOG,
+    )
+
+    provenance = (tmp_path / "bundle" / "provenance.mcf").read_text()
+    assert (
+        'dataTransformationChangelog: "## 2026-01-01\\n\\n### Added\\n\\n'
+        '- Dataset added to the graph.\\n"'
+    ) in provenance
+    assert "Unreleased" not in provenance
+
+
 def test_export_bundle_requires_exactly_one_provenance(tmp_path: Path) -> None:
     """Test the export fails when the provenance model holds two rows"""
-    connection = connect(tmp_path)
-    connection.execute(
+    warehouse = warehouse_with_tables(
+        tmp_path,
+        *MODELS_SQL,
         """
         insert into test_import.provenance
         select * from test_import.provenance
-        """
+        """,
     )
 
     with pytest.raises(ValueError):
         export_bundle(
             EXPORT_SPEC,
-            connection=connection,
+            warehouse=warehouse,
             out_dir=UPath(tmp_path / "bundle"),
             log=LOG,
         )
@@ -593,13 +721,12 @@ select
 
 def test_export_bundle_writes_the_source_the_spec_names(tmp_path: Path) -> None:
     """Test the Source node takes its properties from the model's columns"""
-    connection = connect(tmp_path)
-    connection.execute(SOURCE_SQL)
-    out_dir = UPath(tmp_path / "bundle")
+    warehouse = warehouse_with_tables(tmp_path, *MODELS_SQL, SOURCE_SQL)
+    out_dir = bundle_directory(tmp_path)
 
     export_bundle(
         replace(EXPORT_SPEC, source_model="test_import.source"),
-        connection=connection,
+        warehouse=warehouse,
         out_dir=out_dir,
         log=LOG,
     )
@@ -615,19 +742,20 @@ def test_export_bundle_writes_the_source_the_spec_names(tmp_path: Path) -> None:
 
 def test_export_bundle_requires_exactly_one_source(tmp_path: Path) -> None:
     """Test the export fails when the source model holds two rows"""
-    connection = connect(tmp_path)
-    connection.execute(SOURCE_SQL)
-    connection.execute(
+    warehouse = warehouse_with_tables(
+        tmp_path,
+        *MODELS_SQL,
+        SOURCE_SQL,
         """
         insert into test_import.source
         select * replace ('dc/s/Source2' as dcid) from test_import.source
-        """
+        """,
     )
 
     with pytest.raises(ValueError):
         export_bundle(
             replace(EXPORT_SPEC, source_model="test_import.source"),
-            connection=connection,
+            warehouse=warehouse,
             out_dir=UPath(tmp_path / "bundle"),
             log=LOG,
         )
@@ -637,17 +765,19 @@ def export_with_provenance_column(
     tmp_path: Path, *, column: str, value_sql: str, property_name: str
 ) -> Path:
     """Export the fixture bundle with one extra provenance column mapped to a property"""
-    connection = connect(tmp_path)
-    connection.execute(
+    warehouse = warehouse_with_tables(
+        tmp_path,
+        *MODELS_SQL,
         f"""
         create or replace table test_import.provenance as
         select *, {value_sql} as {column} from test_import.provenance
-        """
+        """,
     )
     out_dir = tmp_path / "bundle"
+    out_dir.mkdir()
     export_bundle(
         replace(EXPORT_SPEC, provenance_column_to_property={column: property_name}),
-        connection=connection,
+        warehouse=warehouse,
         out_dir=UPath(out_dir),
         log=LOG,
     )
@@ -658,11 +788,11 @@ def test_export_bundle_writes_the_conversion_recipe_onto_the_provenance(
     tmp_path: Path,
 ) -> None:
     """Test a spec's conversion recipe is written as a conversionRecipe reference arc"""
-    out_dir = UPath(tmp_path / "bundle")
+    out_dir = bundle_directory(tmp_path)
 
     export_bundle(
         replace(EXPORT_SPEC, conversion_recipe=ConversionRecipe.IMF),
-        connection=connect(tmp_path),
+        warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
         out_dir=out_dir,
         log=LOG,
     )
@@ -715,12 +845,27 @@ def test_export_bundle_writes_a_mapped_provenance_value(
     assert "deflator_base_year" not in provenance
 
 
+def test_export_bundle_leaves_off_a_mapped_provenance_property_holding_null(
+    tmp_path: Path,
+) -> None:
+    """Test a mapped provenance column holding NULL writes no arc for its property"""
+    out_dir = export_with_provenance_column(
+        tmp_path,
+        column="partial_observation_date",
+        value_sql="null::varchar",
+        property_name="partialObservationDate",
+    )
+
+    provenance = (out_dir / "provenance.mcf").read_text()
+    assert "partialObservationDate" not in provenance
+    assert "partial_observation_date" not in provenance
+
+
 @pytest.mark.parametrize(
     "value_sql",
     [
         pytest.param("date '2026-09-22'", id="date"),
         pytest.param("timestamp '2026-09-22 10:00:00'", id="timestamp"),
-        pytest.param("null::varchar", id="null"),
         pytest.param("true", id="boolean"),
         pytest.param("2024.5::double", id="float"),
     ],
@@ -752,7 +897,7 @@ def test_export_bundle_refuses_a_mapped_column_the_provenance_lacks(
                     "deflator_base_year": "deflatorBaseYear"
                 },
             ),
-            connection=connect(tmp_path),
+            warehouse=warehouse_with_tables(tmp_path, *MODELS_SQL),
             out_dir=UPath(tmp_path / "bundle"),
             log=LOG,
         )
@@ -763,7 +908,6 @@ def test_export_bundle_refuses_a_mapped_column_the_provenance_lacks(
     [
         *DOCUMENTATION_FILES,
         "conversionRecipe",
-        "importedSourceReleaseDate",
         "lastDataRefreshDate",
     ],
 )

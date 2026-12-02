@@ -30,35 +30,45 @@ metadata as (
 
 extraction as (
     select
-        cast(metadata.crs_release_year as varchar) as crs_release_year,
-        cast(metadata.multisystem_release_year as varchar)
+        metadata.crs_release_date,
+        metadata.multisystem_release_date,
+        cast(metadata.crs_release_year as string) as crs_release_year,
+        cast(metadata.multisystem_release_year as string)
             as multisystem_release_year,
         cast(
             greatest(metadata.crs_release_year, metadata.multisystem_release_year)
-            as varchar
+            as string
         ) as latest_release_year,
-        strftime(
-            greatest(metadata.crs_release_date, metadata.multisystem_release_date),
-            '%Y-%m-%d'
-        ) as source_release_date,
-        strftime(metadata.downloaded_at at time zone 'UTC', '%Y-%m-%d')
+        cast(
+            greatest(metadata.crs_release_date, metadata.multisystem_release_date)
+            as string
+        ) as imported_source_release_date,
+        cast(cast(metadata.downloaded_at as date) as string)
             as access_date,
-        -- CRS and Members' Total Use each have their own publication cycle
-        -- (next_oecd_release_date, next_multisystem_release_date); the source
-        -- next in line is whichever of the two comes first.
+        -- CRS and Members' Total Use each have their own release calendar.
+        -- The source next in line is whichever of the two comes first.
         least(
-            {{ next_oecd_release_date('metadata.crs_release_date') }},
-            {{ next_multisystem_release_date('metadata.multisystem_release_date') }}
+            {{ next_source_release_date('oecd_dac_crs', 'metadata.crs_release_date') }},
+            {{ next_source_release_date('oecd_multisystem', 'metadata.multisystem_release_date') }}
         ) as next_source_release_date
     from metadata
 ),
 
 observation_range as (
     select
-        cast(min(observations.date) as varchar) as earliest_observation_date,
-        cast(max(observations.date) as varchar) as latest_observation_date
+        cast(min(observations.date) as string) as earliest_observation_date,
+        cast(max(observations.date) as string) as latest_observation_date
     from {{ ref("dc_imputed_multilateral_sectors_observations") }} as observations
 )
+
+{%- set description -%}
+Imputed Multilateral Sectors is ONE's estimate of how each DAC donor's core
+contributions to multilateral organisations are spent, by recipient and sector. ONE
+computes it from the OECD Creditor Reporting System and Members' Total Use of the
+Multilateral System, attributing each multilateral organisation's spending to its donors
+in proportion to their core contributions to that organisation. Values are gross ODA
+disbursements in current US dollars.
+{%- endset %}
 
 select
     'ONE Imputed Multilateral Sectors' as name,
@@ -69,19 +79,29 @@ select
     'https://www.oecd.org/en/about/terms-conditions.html' as license,
     'dcid:OECDTermsAndConditions' as license_type,
     'P3M' as source_release_frequency,
-    extraction.source_release_date,
+    extraction.imported_source_release_date,
     extraction.next_source_release_date,
     extraction.next_source_release_date as next_data_refresh_date,
     observation_range.earliest_observation_date,
     observation_range.latest_observation_date,
-    'Imputed Multilateral Sectors is ONE''s estimate of how each DAC '
-    || 'donor''s core contributions to multilateral organisations are '
-    || 'spent, by recipient and sector. ONE computes it from the OECD '
-    || 'Creditor Reporting System and Members'' Total Use of the '
-    || 'Multilateral System, attributing each multilateral organisation''s '
-    || 'spending to its donors in proportion to their core contributions '
-    || 'to that organisation. Values are gross ODA disbursements in '
-    || 'current US dollars.' as description,
+    -- The newest year is partial while either source still holds it in part.
+    coalesce(
+        {{
+            partial_observation_date(
+                'oecd_dac_crs',
+                'extraction.crs_release_date',
+                'observation_range.latest_observation_date'
+            )
+        }},
+        {{
+            partial_observation_date(
+                'oecd_multisystem',
+                'extraction.multisystem_release_date',
+                'observation_range.latest_observation_date'
+            )
+        }}
+    ) as partial_observation_date,
+    '{{ dbt.escape_single_quotes(description | replace("\n", " ")) }}' as description,
     'ONE (' || extraction.latest_release_year || '), Imputed Multilateral Sectors, '
     || 'https://docs.one.org/methodologies/data/oda/imputed-multilateral-sectors/ '
     || '(accessed on ' || extraction.access_date || '), computed from '
@@ -89,7 +109,8 @@ select
     || 'System (CRS), '
     || 'https://sdmx.oecd.org/public/rest/dataflow/OECD.DCD.FSD/DSD_CRS@DF_CRS/ '
     || '(accessed on ' || extraction.access_date || ') and OECD ('
-    || extraction.multisystem_release_year || '), Members'' Total Use of the '
+    || extraction.multisystem_release_year || '), '
+    || '{{ dbt.escape_single_quotes("Members' Total Use of the ") }}'
     || 'Multilateral System, '
     || 'https://sdmx.oecd.org/public/rest/dataflow/OECD.DCD.FSD/DSD_MULTI@DF_MULTI/ '
     || '(accessed on ' || extraction.access_date || ')'

@@ -1,7 +1,18 @@
 dfo_pipelines:
-  target: local
+  target: "{{ env_var('DFO_ENVIRONMENT') }}"
   outputs:
     local:
       type: duckdb
       path: "{{ env_var('DUCKDB_PATH') }}"
+      # A timestamp with time zone casts to its UTC date, as on BigQuery.
+      settings:
+        TimeZone: UTC
+      threads: 24
+    dev:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('BIGQUERY_PROJECT_ID') }}"
+      location: "{{ env_var('BIGQUERY_LOCATION') }}"
+      # Every model sets its own schema, so no node is built in this dataset.
+      dataset: unused
       threads: 24

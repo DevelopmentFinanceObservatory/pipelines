@@ -107,7 +107,7 @@ unit_tests:
     given:
       - input: ref('int_dac1_unified')
         rows:
-          - {donor: "dcid:country/USA", aid_type: "1010", flow: "1140", year: 2024, value: 208.530512345}
+          - {donor: "dcid:country/USA", aid_type: "1010", flow: "1140", year: 2024, value: 208.530512346}
           - {donor: "dcid:country/USA", aid_type: "2", flow: "1140", year: 2024, value: 0.225381}
           - {donor: "dcid:country/USA", aid_type: "1", flow: "1140", year: 2024, value: 29050950.123456}
           - {donor: "dcid:country/USA", aid_type: "4", flow: "1140", year: 2024, value: 340.110000004}

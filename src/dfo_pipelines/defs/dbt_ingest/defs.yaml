@@ -4,10 +4,17 @@ template_vars_module: .template_vars
 
 attributes:
   project: '{{ context.project_root }}/dbt'
+  # Unit tests run in CI, not in pipelines.
+  cli_args:
+    - build
+    - --exclude-resource-type
+    - unit_test
+  include_metadata:
+    - row_count
   translation:
     automation_condition: >-
       {{ eager_when_checks_pass
-      if node.fqn[1:3] in [["world_bank", "ids"], ["oecd", "dac1"], ["oecd", "dac2a"], ["oecd", "dac2b"], ["oecd", "dac_crs"], ["dfo", "ontology"], ["one", "imputed_multilateral_sectors"], ["one", "conversion_tables"], ["imf", "weo"]]
+      if node.fqn[1:3] in [["world_bank", "ids"], ["oecd", "dac1"], ["oecd", "dac2a"], ["oecd", "dac2b"], ["oecd", "dac_crs"], ["dfo", "ontology"], ["one", "imputed_multilateral_sectors"], ["one", "conversion_tables"], ["one", "climate_finance"], ["imf", "weo"]]
       else None }}
   translation_settings:
     enable_source_tests_as_checks: true

@@ -13,20 +13,27 @@ uv run dbt deps --project-dir dbt --profiles-dir dbt
 
 ## Configuration
 
-Copy the example environment file, [`.env.example`](.env.example), fill in the values, and create the directory that `DAGSTER_HOME` points to.
+Copy the example environment file, [`.env.example`](.env.example), and fill in the values.
 
 ```bash
 cp .env.example .env
-mkdir .dagster_home
 ```
+
+`DFO_ENVIRONMENT` selects where landing downloads and exports are written and which warehouse Dagster and dbt use: `local` uses `data/landing` and `data/exports` and the DuckDB database at `DUCKDB_PATH`, and `dev` uses the stores `LANDING_STORE_URI` and `EXPORT_STORE_URI` name, such as the dev project's GCS landing and export buckets, and the BigQuery project `BIGQUERY_PROJECT_ID` names. Definitions and dbt fail to load when it is unset or not one of these. After changing it, delete `dbt/target` and `src/dfo_pipelines/defs/.local_defs_state`, since Dagster reuses a cached dbt manifest parsed for the other environment. The tests set it to `local` themselves.
 
 ## Project structure
 
-- `src/dfo_pipelines/`: Dagster assets, resources and the shared export and ingestion code
+- `src/dfo_pipelines/`: Python package
+  - `definitions.py`: Dagster entry point and resource bindings
+  - `defs/`: Dagster definitions, one folder per pipeline
+  - `orchestration/`: Dagster code shared across pipelines
+  - `resources/`: Dagster resources, one module per external system the pipelines use
+  - `extraction/`: Dagster-free code for the sources
+  - `data_commons/`: Data Commons export bundles and MCF
 - `dbt/`: dbt models, from staging (`stg_`) through intermediate (`int_`) to the Data Commons schema (`dc_`)
 - `docs/`: how each source is transformed, one directory per dataset
 - `tests/`: Python tests
-- `data/`: local raw downloads (`raw/`), exported bundles (`processed/`) and, by default, the DuckDB database (`dfo.duckdb`)
+- `data/`: downloads as sources delivered them (`landing/`), exported bundles (`exports/`) and, by default, the DuckDB database (`dfo.duckdb`)
 
 ## Running Dagster
 
@@ -38,11 +45,15 @@ uv run dg dev
 
 ### Automation
 
-Each source is observed on a schedule, and the eager assets downstream of it rerun when it publishes new data. The shared conditions are in `src/dfo_pipelines/defs/automation.py`, which also explains why an asset waits while a blocking check on one of its parents has failed.
+Each source is observed on a schedule, and the eager assets downstream of it rerun when it publishes new data. The shared conditions are in `src/dfo_pipelines/orchestration/automation.py`, which also explains why an asset waits while a blocking check on one of its parents has failed.
 
-Automation runs through one sensor, `automation_condition_sensor`, which is on by default. To pause automation locally, stop the sensor under Automation in the Dagster UI. Its state is kept in `DAGSTER_HOME`, so it stays stopped across `dg dev` restarts until you start it again.
+Automation runs through one sensor, `automation_condition_sensor`. On a new local instance it starts stopped, because `.env.example` sets `AUTOMATION_SENSOR_DEFAULT_STATUS=STOPPED`. Materialize what you need by hand, or start the sensor under Automation in the Dagster UI to run every pipeline. Its state is kept in `DAGSTER_HOME`, so it stays as you left it across `dg dev` restarts.
 
 On a fresh environment, materialize the dbt seeds, and any other asset with no parents, once by hand. `eager()` never builds an asset with no parents, so nothing downstream of them automates until they exist.
+
+### Ingestion
+
+The identity that starts the ingestion workflow also needs `roles/workflows.viewer`. Each `*_dc_ingestion` asset reads the workflow's definition before it uploads the bundle, and stops if the workflow comes from a Data Commons Platform stack the installed dcp-tools can't start.
 
 ## Running dbt
 
@@ -82,7 +93,7 @@ uv run --env-file .env sqlfluff lint dbt/models
 
 ### Pre-commit hooks
 
-To run the checks on each commit, install the hooks:
+The hooks in `.pre-commit-config.yaml` are the checks CI's lint job runs, on every file. The sqlfluff hook needs `dbt deps` and a `.env` that sets `DUCKDB_PATH`, as above. To run the checks on each commit, install the hooks:
 
 ```bash
 uv run pre-commit install

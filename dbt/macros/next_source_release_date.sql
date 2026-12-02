@@ -1,0 +1,19 @@
+{% macro next_source_release_date(dataset, release_date) -%}
+    {#-
+        The first month in the dataset's release calendar after the given release,
+        rolling into the calendar's first month of the following year once its
+        last has been published. If a release is late, this keeps returning
+        the month it targets, even after that month has passed with nothing
+        published.
+    -#}
+    {%- set months = var("release_calendars")[dataset].months | sort -%}
+    case
+        {%- for month in months %}
+        when extract(month from {{ release_date }}) < {{ month }}
+            then cast(extract(year from {{ release_date }}) as string)
+                || '-{{ "%02d" | format(month) }}'
+        {%- endfor %}
+        else cast(extract(year from {{ release_date }}) + 1 as string)
+            || '-{{ "%02d" | format(months[0]) }}'
+    end
+{%- endmacro %}

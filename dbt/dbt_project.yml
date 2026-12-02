@@ -19,20 +19,37 @@ clean-targets:
 
 require-dbt-version: [">=1.0.0", "<2.0.0"]
 
-vars:
-  # Years a source has published only in part so far, by import.
-  incomplete_years:
-    oecd_dac_crs: [2025]
-    oecd_dac2a: [2025]
-    oecd_dac2b: [2025]
-    one_imputed_multilateral_sectors: [2025]
+# Lets the project's macros override dbt's, such as type_float on DuckDB.
+dispatch:
+  - macro_namespace: dbt
+    search_order: ["dfo_pipelines", "dbt"]
 
+vars:
   # The year every conversion-table deflator series is rebased to equal 100 in,
   # written onto both table provenances as deflatorBaseYear. It follows the base
   # year of the DAC's published constant prices, which the
   # assert_conversion_tables_dac_total_deflator_is_100_in_the_base_year test
   # checks against DAC1 before any rebasing.
   conversion_tables_deflator_base_year: 2024
+
+  # The months each dataset publishes in, and the month of the following year
+  # whose release completes a year's data.
+  release_calendars:
+    oecd_dac_crs:
+      months: [4, 6, 9, 12]
+      completing_release_month: 12
+    oecd_dac1:
+      months: [4, 6, 9, 12]
+    oecd_dac2a:
+      months: [4, 6, 9, 12]
+      completing_release_month: 12
+    oecd_dac2b:
+      months: [4, 6, 9, 12]
+      completing_release_month: 12
+    oecd_multisystem:
+      months: [12]
+      completing_release_month: 12
+
 
 models:
   dfo_pipelines:
@@ -74,6 +91,11 @@ models:
         +meta:
           dagster:
             group: one_conversion_tables
+      climate_finance:
+        +schema: one_climate_finance
+        +meta:
+          dagster:
+            group: one_climate_finance
     imf:
       weo:
         +schema: imf_weo
@@ -118,6 +140,12 @@ seeds:
           dagster:
             group: imf_weo
     one:
+      climate_finance:
+        +schema: one_climate_finance
+        +quote_columns: true
+        +meta:
+          dagster:
+            group: one_climate_finance
       conversion_tables:
         +schema: one_conversion_tables
         +quote_columns: true

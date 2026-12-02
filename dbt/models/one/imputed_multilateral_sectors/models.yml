@@ -62,7 +62,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,12)
+        data_type: &double "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
         description: Imputed spending, gross disbursement, current USD, in millions
         data_tests:
           - not_null
@@ -116,7 +116,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,12)
+        data_type: *double
         description: Imputed spending, gross disbursement, current USD, in millions
         data_tests:
           - not_null
@@ -161,7 +161,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,12)
+        data_type: *double
         description: >
           Sum of the imputed spending value for this combination of dimensions,
           across every channel it passed through, gross disbursement, current USD,
@@ -295,7 +295,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(38,12)
+        data_type: *double
         description: The observed amount
         data_tests:
           - not_null
@@ -436,7 +436,7 @@ models:
         data_tests:
           - not_null
       - name: value
-        data_type: decimal(18,2)
+        data_type: *double
         description: >
           The observed amount, in whole units of the currency the unit names.
           oda-data returns millions, so this is the source figure scaled up.
@@ -515,7 +515,7 @@ models:
           the mean gap. next_source_release_date carries the exact month.
         data_tests:
           - not_null
-      - name: source_release_date
+      - name: imported_source_release_date
         data_type: string
         description: Date of the later of the two releases, as YYYY-MM-DD
         data_tests:
@@ -544,6 +544,14 @@ models:
         description: Latest year an observation is reported against
         data_tests:
           - not_null
+      - name: partial_observation_date
+        data_type: string
+        description: Year the import holds only part of the source's data for, as an ISO 8601 year; null when no year is partial
+        data_tests:
+          - partial_year_matches_reporter_coverage:
+              arguments:
+                staged: ref('stg_imputed_multilateral_sectors')
+                reporter: donor_code
       - name: license_attribution
         data_type: string
         description: >

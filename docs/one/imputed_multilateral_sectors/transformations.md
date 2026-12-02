@@ -21,20 +21,22 @@ fingerprinted by the `-vYYYYMMDD` republish token the OECD attaches to each bulk
 in `src/dfo_pipelines/defs/one/imputed_multilateral_sectors/assets.py` reads both tokens, and
 `one_imputed_multilateral_sectors_source` observes them daily so the pipeline reruns when either changes.
 
-`one_imputed_multilateral_sectors_raw_file` calls `imputed_multilateral_by_purpose` with `refresh=True`, so
+`one_imputed_multilateral_sectors_landing` calls `imputed_multilateral_by_purpose` with `refresh=True`, so
 every materialization re-reads both releases rather than serving a cached copy. `resolve_bulk_versions` is
 called again immediately before and immediately after that compute, and `verify_release_provenance` checks
-the compute's own `result.attrs["provenance"]` against the token observed before it, then checks that same
-token against the one observed after. The run refuses to write, leaving no parquet file and no metadata,
-when `oda-data`'s recorded release disagrees with the token observed before the compute, or when either
-source's token moves between the two observations: `oda-data` resolves its own release identity through a
-7-day HTTP annotation cache, so it can otherwise report a release that no longer matches what was read.
+the compute's own `result.attrs["provenance"]` against the token the source observed. The run refuses to
+write, leaving no parquet file and no metadata, when `oda-data`'s recorded release disagrees with the
+observed token, when either source's bulk file URL or token differs from the observed one in the lookup
+before or after, or when the installed `oda-data` is not the version observed: `oda-data`
+resolves its own release identity through a 7-day HTTP annotation cache, so it can otherwise report a
+release that no longer matches what was read.
 
-## Exclude the partial preliminary year
+## Mark the partial year
 
-Before each full release, the OECD publishes preliminary data for the year that release covers, as reporters
-submit it. Until then, that year is partial, so the pipeline excludes it. Support for partial years is in
-development. Partial years will be marked incomplete, so they don't lead to incorrect or confusing analyses.
+The OECD publishes data for a year as donors report it, and its final release in December of the following
+year covers every donor. Until then, the year is partial. The pipeline publishes it, and the import's
+provenance names it in `partialObservationDate`. For this import, the year stays partial until both the CRS
+and Members' Total Use have had that final release.
 
 ## Compute the imputed spending
 
@@ -92,13 +94,13 @@ across this dataset always equals its Members' Total Use core contributions. A n
 fixed-purpose proxy row or an `unallocated` row, is published against DAC recipient code 9998, "Bilateral,
 unallocated/unspecified"; an `unallocated` row's null `purpose_code` is published against CRS purpose code
 998, "Unallocated/unspecified". The `unallocated` share of that year's total core money, reported in
-`one_imputed_multilateral_sectors_raw_file`'s materialization metadata under
+`one_imputed_multilateral_sectors_landing`'s materialization metadata under
 `unallocated_value_share_by_year`, is a coverage figure over the published values.
 
 [`oda-data` pull request #167](https://github.com/ONEcampaign/oda_data_package/pull/167) measures this
 split on CRS release v20260803 and Members' Total Use release v20260710, across 2015-2024: 89.15% of core
 money is imputed, 4.04% proxy, 0.21% stale share, and 6.59% unallocated. This pipeline reports those same
-four shares for each run in `one_imputed_multilateral_sectors_raw_file`'s materialization metadata.
+four shares for each run in `one_imputed_multilateral_sectors_landing`'s materialization metadata.
 
 ## Resolve providers and recipients, and select dimensions
 
@@ -123,15 +125,11 @@ they passed through. Every figure is reported in US dollars at current prices.
 
 ## Cite each source's own release
 
-`dc_imputed_multilateral_sectors_provenance.sql` cites CRS and Members' Total Use separately, each with its
-own release year, since the two publish months apart; the leading "ONE (year)" citation uses the later of
-the two years. `next_source_release_date` is the earlier of CRS's own next scheduled release, one of April,
-June, September or December, and Members' Total Use's next annual release. Members' Total Use derives from
-the same CRS activity-level microdata that only becomes final at CRS's December release, so it carries no
-April preliminary counterpart the way CRS does, and the pipeline models its own next release as arriving
-every December. `next_oecd_release_date` and `next_multisystem_release_date`, in `dbt/macros/`, each compute
-their own source's next date from its own last observed release date, and
-`dc_imputed_multilateral_sectors_provenance.sql` takes the earlier (`least()`) of the two.
+The provenance cites the CRS and Members' Total Use separately, each with its own release year, since the two
+publish months apart, and the leading "ONE (year)" citation uses the later of the two. The next expected release
+is the earlier of the CRS's next scheduled release, in April, June, September or December, and Members' Total
+Use's next annual release, in December. Members' Total Use is built from CRS activity-level data that becomes
+final at the CRS's December release, so it publishes once a year.
 
 ## Combining this dataset with the CRS
 

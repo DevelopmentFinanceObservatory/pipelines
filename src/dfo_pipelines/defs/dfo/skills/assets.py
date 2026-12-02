@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import dagster as dg
@@ -13,19 +14,22 @@ from dcp_tools import CustomDataManager
 from upath import UPath
 from yaml.constructor import ConstructorError
 
-from dfo_pipelines.data_commons.ingestion import ingest_bundle
-from dfo_pipelines.data_commons.mcf import escape_markdown
-from dfo_pipelines.defs.automation import EAGER_WHEN_CHECKS_PASS
+from dfo_pipelines.data_commons.export import export_manager
+from dfo_pipelines.data_commons.mcf import escape_markdown, mcf_node_dcids
 from dfo_pipelines.defs.dfo.ontology.assets import (
     ONTOLOGY_MCF,
     dfo_ontology_dc_ingestion,
-    mcf_node_dcids,
 )
 from dfo_pipelines.defs.export_specs import EXPORT_SPECS
-from dfo_pipelines.defs.resources import (
-    KnowledgeGraphResource,
+from dfo_pipelines.extraction.metadata import FetchedRelease
+from dfo_pipelines.orchestration.automation import EAGER_WHEN_CHECKS_PASS
+from dfo_pipelines.orchestration.dc_export import export_directory_result
+from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
+from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
+from dfo_pipelines.orchestration.subprocesses import run_logged
+from dfo_pipelines.resources.file_store import UPathFileStoreResource
+from dfo_pipelines.resources.skills_repository import (
     SkillsRepositoryResource,
-    UPathFileStoreResource,
 )
 
 IMPORT_NAME = "dfo_skills"
@@ -88,39 +92,39 @@ def _is_skill_directory(path: UPath) -> bool:
     """A directory is a skill unless its name starts with `_`
 
     A directory under either root whose name starts with `_` is left out of the
-    raw directory's skill count and out of the export, and so is a file, such
+    landing directory's skill count and out of the export, and so is a file, such
     as `skills/categories.yaml`. A store error while reading the path's type
     raises.
     """
     return not path.name.startswith("_") and _is_directory(path)
 
 
-def _skill_directories(raw_directory: UPath) -> list[tuple[str, UPath]]:
-    """Each skill directory under a raw directory, with the root it sits in
+def _skill_directories(landing_directory: UPath) -> list[tuple[str, UPath]]:
+    """Each skill directory under a landing directory, with the root it sits in
 
-    A raw directory mirrors the repository's roots. One without `skills/`, such
+    A landing directory mirrors the repository's roots. One without `skills/`, such
     as one holding its skills at the top level, is refused, since reading it
     would find no skills.
 
-    Which roots exist is read from a listing of the raw directory, and each
+    Which roots exist is read from a listing of the landing directory, and each
     root's entries from a listing of the root. A listing raises when the store
     fails, and so does reading whether a listed entry is a directory. An
     existence or type check that answers False on any error would read as a
     repository without that root or that skill.
     """
-    listed = {path.name for path in raw_directory.iterdir()}
+    listed = {path.name for path in landing_directory.iterdir()}
     if INSTALLABLE_ROOT not in listed:
         raise RuntimeError(
-            f"raw directory {raw_directory} has no {INSTALLABLE_ROOT}/ directory: "
-            "materialize dfo_skills_raw_directory again to write one"
+            f"landing directory {landing_directory} has no {INSTALLABLE_ROOT}/ directory: "
+            "materialize dfo_skills_landing again to write one"
         )
     return [
         (root, path)
         for root in SKILL_ROOTS
-        # The raw directory holds files only, so a root's first directory is
+        # The landing directory holds files only, so a root's first directory is
         # listed exactly when the root has files.
         if root.split("/")[0] in listed
-        for path in sorted((raw_directory / root).iterdir())
+        for path in sorted((landing_directory / root).iterdir())
         if _is_skill_directory(path)
     ]
 
@@ -325,8 +329,9 @@ def _reference_dcid_suffix(skill_path: UPath, reference_path: UPath) -> str:
     The whole path is used so `references/a/x.md` and `references/b/x.md` get
     distinct suffixes.
     """
-    relative = reference_path.relative_to(skill_path / "references").with_suffix("")
-    suffix = relative.as_posix()
+    relative = reference_path.relative_to(skill_path / "references")
+    # A relative GCSPath has an empty name, so `with_suffix` raises on it
+    suffix = relative.as_posix().removesuffix(".md")
     for segment in suffix.split("/"):
         if not _DCID_SEGMENT_PATTERN.fullmatch(segment):
             raise RuntimeError(
@@ -419,12 +424,9 @@ def _read_skill(skill_path: UPath, *, root: str) -> _Skill:
 def _run_git(*args: str, cwd: Path | None = None) -> str:
     """Run a git command and return its stdout, failing rather than prompting"""
     try:
-        result = subprocess.run(
+        result = run_logged(
             ["git", *args],
             cwd=cwd,
-            capture_output=True,
-            text=True,
-            check=False,
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
             timeout=GIT_TIMEOUT_SECONDS,
         )
@@ -453,57 +455,57 @@ def dfo_skills_source(skills_repository: SkillsRepositoryResource) -> dg.Observe
         raise RuntimeError(f"{url} has no {branch} branch")
     commit = output.split()[0]
     return dg.ObserveResult(
-        metadata={"commit": dg.MetadataValue.text(commit)},
+        metadata={
+            "dagster/uri": dg.MetadataValue.text(url),
+            "version": dg.MetadataValue.text(commit),
+        },
         data_version=dg.DataVersion(commit),
     )
 
 
-@dg.asset(
-    deps=[dfo_skills_source],
-    group_name="dfo_skills",
-    kinds={"file"},
-    automation_condition=EAGER_WHEN_CHECKS_PASS,
-    check_specs=[
-        dg.AssetCheckSpec(
-            name="skills_not_empty", asset="dfo_skills_raw_directory", blocking=True
-        )
-    ],
-)
-def dfo_skills_raw_directory(
-    context: dg.AssetExecutionContext,
-    raw_file_store: UPathFileStoreResource,
-    skills_repository: SkillsRepositoryResource,
-):
-    """DFO agent skills, as published on the skills repository's branch
+def _skill_count(landing_directory: UPath) -> int:
+    """Skills in a landing directory: its skill directories holding a `SKILL.md`"""
+    return sum(
+        1
+        for _, path in _skill_directories(landing_directory)
+        if (path / SKILL_FILE).is_file()
+    )
 
-    The raw directory mirrors the repository's skill roots: `skills/<name>/`,
-    and `internal/skills/<name>/` where the repository has one. A private
-    repository needs git to hold GitHub credentials wherever this runs.
+
+def _has_skills(landing_directory: UPath) -> bool:
+    """Whether a landing directory holds at least one skill"""
+    return _skill_count(landing_directory) > 0
+
+
+def fetch_skills(directory: UPath, observation: Observation) -> FetchedRelease:
+    """Copy the skills at the observed commit of the skills repository to `directory`
+
+    The landing directory mirrors the repository's skill roots: `skills/<name>/`,
+    and `internal/skills/<name>/` where the repository has one. The release date
+    is that of the last commit touching either root. A private repository needs
+    git to hold GitHub credentials wherever this runs.
     """
-    url = skills_repository.url
-    raw_directory = raw_file_store.build_date_partitioned_path("dfo_skills/skills")
+    url = observation.metadata["dagster/uri"]
 
     with tempfile.TemporaryDirectory() as staging_dir:
         clone_path = Path(staging_dir) / "repository"
-        _run_git(
-            "clone",
-            "--depth=1",
-            f"--branch={skills_repository.branch}",
-            url,
-            str(clone_path),
-        )
-        commit = _run_git("rev-parse", "HEAD", cwd=clone_path)
+        # Blobless rather than shallow, so the history shows which commit last
+        # touched the roots. The observed commit is checked out, whichever
+        # branch the source watches.
+        _run_git("clone", "--filter=blob:none", "--no-checkout", url, str(clone_path))
+        commit = observation.metadata["version"]
+        _run_git("checkout", "--quiet", "--detach", commit, cwd=clone_path)
         files: list[Path] = []
         for root in SKILL_ROOTS:
             root_path = clone_path / root
             # Reading a symlink would copy whatever it points at on this machine.
-            for directory in (root_path, *root_path.parents):
-                if directory == clone_path:
+            for parent in (root_path, *root_path.parents):
+                if parent == clone_path:
                     break
-                if directory.is_symlink():
+                if parent.is_symlink():
                     raise RuntimeError(
                         f"{url} {commit} has "
-                        f"{directory.relative_to(clone_path).as_posix()}/ as a symlink"
+                        f"{parent.relative_to(clone_path).as_posix()}/ as a symlink"
                     )
             if not root_path.is_dir():
                 if root == INSTALLABLE_ROOT:
@@ -517,35 +519,42 @@ def dfo_skills_raw_directory(
                 )
             files.extend(path for path in root_path.rglob("*") if path.is_file())
 
-        # Cleared after the clone succeeds, so a failed fetch keeps the day's
-        # copy and a rerun drops skills deleted upstream.
-        if raw_directory.exists():
-            raw_directory.rmdir(recursive=True)
-        raw_directory.mkdir(parents=True)
+        # First-parent, so a merged branch dates from when it reached the branch.
+        release_date = date.fromisoformat(
+            _run_git(
+                "log",
+                "-1",
+                "--first-parent",
+                "--format=%cs",
+                "--",
+                *SKILL_ROOTS,
+                cwd=clone_path,
+            )
+        )
+
         for path in files:
-            target = raw_directory / path.relative_to(clone_path)
+            target = directory / path.relative_to(clone_path)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(path.read_bytes())
 
-    skill_count = sum(
-        1
-        for _, path in _skill_directories(raw_directory)
-        if (path / "SKILL.md").is_file()
-    )
-    context.log.info(
-        f"Wrote {skill_count} skills from {url} {commit} to {raw_directory}"
-    )
-    return dg.MaterializeResult(
-        value=str(raw_directory),
+    return FetchedRelease(
+        release_dates={"source": release_date},
         metadata={
-            "dagster/uri": dg.MetadataValue.text(str(raw_directory)),
-            "commit": dg.MetadataValue.text(commit),
-            "skill_count": dg.MetadataValue.int(skill_count),
+            "version": dg.MetadataValue.text(commit),
+            "skill_count": dg.MetadataValue.int(_skill_count(directory)),
         },
-        check_results=[
-            dg.AssetCheckResult(check_name="skills_not_empty", passed=(skill_count > 0))
-        ],
     )
+
+
+dfo_skills_landing = build_landing_asset(
+    group="dfo_skills",
+    source=dfo_skills_source,
+    dataset="skills",
+    title="DFO agent skills",
+    files=(),
+    fetch=fetch_skills,
+    checks={"skills_not_empty": _has_skills},
+)
 
 
 def _check_attachment_targets(
@@ -580,8 +589,8 @@ def dfo_skills_dc_export(
     context: dg.AssetExecutionContext,
     export_file_store: UPathFileStoreResource,
     skills_repository: SkillsRepositoryResource,
-    dfo_skills_raw_directory: str,
-    dfo_ontology_raw_directory: str,
+    dfo_skills_landing: str,
+    dfo_ontology_landing: str,
 ) -> dg.MaterializeResult:
     """Data Commons export for the DFO agent skills
 
@@ -592,9 +601,8 @@ def dfo_skills_dc_export(
     resolve, fails the run before anything is written.
     """
     provenance_dcid = "dcid:provenance/DFOSkills"
-    out_dir = export_file_store.build_date_partitioned_path(IMPORT_NAME)
 
-    skill_directories = _skill_directories(UPath(dfo_skills_raw_directory))
+    skill_directories = _skill_directories(UPath(dfo_skills_landing))
     # A skill's name is its id in the graph, so two roots cannot share one.
     names = Counter(path.name for _, path in skill_directories)
     if repeated := sorted(name for name, count in names.items() if count > 1):
@@ -605,7 +613,7 @@ def dfo_skills_dc_export(
 
     _check_attachment_targets(
         skills,
-        ontology_dcids=mcf_node_dcids(UPath(dfo_ontology_raw_directory) / ONTOLOGY_MCF),
+        ontology_dcids=mcf_node_dcids(UPath(dfo_ontology_landing) / ONTOLOGY_MCF),
         provenance_dcids={spec.minted_provenance_dcid for spec in EXPORT_SPECS},
     )
 
@@ -663,45 +671,25 @@ def dfo_skills_dc_export(
         reference_count += len(skill.references)
 
     manager.add_mcf_file(file_name="*.mcf", provenance=provenance_dcid)
-    manager.export_all(str(out_dir))
-    context.log.info(
-        f"Exported {len(skills)} skills and {reference_count} references to {out_dir}"
-    )
-    return dg.MaterializeResult(
-        value=str(out_dir),
-        metadata={
-            "dagster/uri": dg.MetadataValue.text(str(out_dir)),
-            "import_name": dg.MetadataValue.text(IMPORT_NAME),
-            "skill_count": dg.MetadataValue.int(len(skills)),
-            "reference_count": dg.MetadataValue.int(reference_count),
-        },
-    )
-
-
-# TODO: Make this eager in a single-slot pool once the ingestion step can wait for
-# the workflow to finish: https://github.com/ONEcampaign/dcp-tools/issues/109
-@dg.asset(group_name="dfo_skills", kinds={"gcs"}, deps=[dfo_ontology_dc_ingestion])
-def dfo_skills_dc_ingestion(
-    context: dg.AssetExecutionContext,
-    knowledge_graph: KnowledgeGraphResource,
-    dfo_skills_dc_export: str,
-) -> dg.MaterializeResult:
-    """DFO agent skills bundle ingested into the Data Commons knowledge graph
-
-    Materialized by hand only: an ingestion rewrites the shared graph and runs
-    for as long as it takes after the workflow is started. It follows the
-    ontology's ingestion, which defines the source, the skill classes and
-    properties, and the nodes skills link to.
-    """
-    destination = ingest_bundle(
-        UPath(dfo_skills_dc_export),
-        import_name=IMPORT_NAME,
-        settings=knowledge_graph.settings,
+    with export_file_store.write_once_directory(
+        IMPORT_NAME,
+        created_at=datetime.now(UTC),
+        run_id=context.run.run_id,
         log=context.log,
-    )
-    return dg.MaterializeResult(
-        metadata={
-            "dagster/uri": dg.MetadataValue.text(destination),
-            "import_name": dg.MetadataValue.text(IMPORT_NAME),
-        },
-    )
+    ) as out_dir:
+        export_manager(manager, out_dir)
+        context.log.info(
+            f"Exported {len(skills)} skills and {reference_count} references to"
+            f" {out_dir}"
+        )
+        return export_directory_result(
+            out_dir, {"skill_count": len(skills), "reference_count": reference_count}
+        )
+
+
+dfo_skills_dc_ingestion = build_dc_ingestion_asset(
+    import_name=IMPORT_NAME,
+    group="dfo_skills",
+    title="DFO agent skills",
+    deps=[dfo_ontology_dc_ingestion],
+)
