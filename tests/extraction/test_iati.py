@@ -17,7 +17,6 @@ from dfo_pipelines.extraction.iati import (
     TABLES,
     TABLES_ZIP_URL,
     LandedSnapshot,
-    LandedTable,
     TablesZipChangedError,
     land_index,
     land_tables,
@@ -66,19 +65,17 @@ class TablesServer:
     Attributes:
         body: The zip served.
         etag: The ETag the zip is served at.
-        ignores_if_match: Whether a GET gets the zip whatever its If-Match.
         truncate_to: Bytes of the zip a GET delivers, if not all of them.
     """
 
     body: bytes
     etag: str = ETAG
-    ignores_if_match: bool = False
     truncate_to: int | None = None
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if request.method == "HEAD":
             return httpx.Response(200, headers={"ETag": self.etag})
-        if not self.ignores_if_match and request.headers["if-match"] != self.etag:
+        if request.headers["if-match"] != self.etag:
             return httpx.Response(412)
         return httpx.Response(
             200, headers={"ETag": self.etag}, content=self.body[: self.truncate_to]
@@ -112,26 +109,14 @@ def test_read_etag_raises_on_a_zip_with_no_etag() -> None:
 def test_land_tables_writes_every_table_with_its_entry_and_the_snapshot_times(
     tmp_path: Path,
 ) -> None:
-    """Test each table lands as parquet with its row count, and is returned with its
-    zip entry's CRC32 and sizes and metadata.csv's times, as UTC"""
-    body = _zip_bytes()
-
-    with TablesServer(body).client() as client:
+    """Test each table lands as parquet with its row count, and metadata.csv's times
+    are returned as UTC"""
+    with TablesServer(_zip_bytes()).client() as client:
         snapshot = land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
-    entries = zipfile.ZipFile(io.BytesIO(body))
     assert snapshot == LandedSnapshot(
         data_dump_updated_at=datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC),
         iati_tables_updated_at=datetime(2026, 12, 1, 22, 36, 43, tzinfo=UTC),
-        tables=[
-            LandedTable(
-                table=table,
-                crc32=entries.getinfo(f"iati/{table}.csv").CRC,
-                compressed_size=entries.getinfo(f"iati/{table}.csv").compress_size,
-                size=entries.getinfo(f"iati/{table}.csv").file_size,
-            )
-            for table in TABLES
-        ],
     )
     assert sorted(path.name for path in tmp_path.iterdir()) == sorted(
         f"{table}.parquet" for table in TABLES
@@ -165,15 +150,11 @@ def test_land_tables_keeps_values_as_strings_as_published(
     ]
 
 
-@pytest.mark.parametrize("ignores_if_match", [False, True])
 def test_land_tables_raises_when_the_zip_changed_since_it_was_observed(
-    tmp_path: Path, ignores_if_match: bool
+    tmp_path: Path,
 ) -> None:
-    """Test a zip at another ETag raises, whether the server refuses the If-Match or
-    ignores it"""
-    server = TablesServer(
-        _zip_bytes(), etag='"snapshot-2"', ignores_if_match=ignores_if_match
-    )
+    """Test a zip at another ETag, which the server refuses for the If-Match, raises"""
+    server = TablesServer(_zip_bytes(), etag='"snapshot-2"')
 
     with (
         server.client() as client,

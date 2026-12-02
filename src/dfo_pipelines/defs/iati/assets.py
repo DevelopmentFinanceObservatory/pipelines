@@ -72,16 +72,6 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
             "iati_tables_updated_at": snapshot.iati_tables_updated_at.isoformat(),
             "datasets_index_created": datasets_index_created.isoformat(),
             "reporting_orgs_index_created": reporting_orgs_index_created.isoformat(),
-            "tables": dg.MetadataValue.json(
-                {
-                    table.table: {
-                        "crc32": table.crc32,
-                        "compressed_size": table.compressed_size,
-                        "size": table.size,
-                    }
-                    for table in snapshot.tables
-                }
-            ),
         },
     )
 

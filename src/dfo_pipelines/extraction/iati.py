@@ -51,16 +51,6 @@ class TablesZipChangedError(Exception):
 
 
 @dataclass(frozen=True)
-class LandedTable:
-    """A table landed from the zip, with its zip entry's CRC32 and sizes in bytes"""
-
-    table: str
-    crc32: int
-    compressed_size: int
-    size: int
-
-
-@dataclass(frozen=True)
 class LandedSnapshot:
     """An IATI Tables snapshot landed from the zip
 
@@ -68,12 +58,10 @@ class LandedSnapshot:
         data_dump_updated_at: When the IATI data dump the tables were built from
             was taken.
         iati_tables_updated_at: When IATI Tables built the tables.
-        tables: The tables landed.
     """
 
     data_dump_updated_at: datetime
     iati_tables_updated_at: datetime
-    tables: list[LandedTable]
 
 
 def read_etag(client: httpx.Client) -> str:
@@ -109,10 +97,7 @@ def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> LandedS
             headers={"If-Match": etag},
             timeout=DOWNLOAD_TIMEOUT_SECONDS,
         ) as response:
-            # A server that ignores If-Match answers 200 with its own ETag.
-            if response.status_code == httpx.codes.PRECONDITION_FAILED or (
-                response.is_success and response.headers.get("etag") != etag
-            ):
+            if response.status_code == httpx.codes.PRECONDITION_FAILED:
                 raise TablesZipChangedError(
                     f"IATI Tables zip is no longer at ETag {etag}: observe it again"
                 )
@@ -121,26 +106,21 @@ def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> LandedS
                 download.write(chunk)
 
         with zipfile.ZipFile(download) as archive:
-            tables = []
             for table in TABLES:
-                entry = archive.getinfo(_entry_name(table))
+                entry = archive.getinfo(f"iati/{table}.csv")
                 _land_entry(archive, entry, path=directory / f"{table}.parquet")
-                tables.append(
-                    LandedTable(
-                        table=table,
-                        crc32=entry.CRC,
-                        compressed_size=entry.compress_size,
-                        size=entry.file_size,
-                    )
-                )
-            with archive.open(_entry_name("metadata")) as member:
+            with archive.open("iati/metadata.csv") as member:
                 [row] = csv.DictReader(
                     io.TextIOWrapper(member, encoding="utf-8", newline="")
                 )
+    # metadata.csv writes UTC with no zone.
     return LandedSnapshot(
-        data_dump_updated_at=_parse_tables_timestamp(row["data_dump_updated_at"]),
-        iati_tables_updated_at=_parse_tables_timestamp(row["iati_tables_updated_at"]),
-        tables=tables,
+        data_dump_updated_at=datetime.fromisoformat(
+            row["data_dump_updated_at"]
+        ).replace(tzinfo=UTC),
+        iati_tables_updated_at=datetime.fromisoformat(
+            row["iati_tables_updated_at"]
+        ).replace(tzinfo=UTC),
     )
 
 
@@ -184,15 +164,6 @@ def _with_http_headers_as_text(value: object) -> object:
         else _with_http_headers_as_text(item)
         for key, item in value.items()
     }
-
-
-def _entry_name(table: str) -> str:
-    return f"iati/{table}.csv"
-
-
-def _parse_tables_timestamp(value: str) -> datetime:
-    """A timestamp from `iati/metadata.csv`, which writes UTC with no zone"""
-    return datetime.fromisoformat(value).replace(tzinfo=UTC)
 
 
 def _land_entry(

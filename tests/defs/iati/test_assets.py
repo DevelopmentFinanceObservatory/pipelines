@@ -20,7 +20,6 @@ from dfo_pipelines.extraction.iati import (
     TABLES,
     TABLES_ZIP_URL,
     LandedSnapshot,
-    LandedTable,
     TablesZipChangedError,
 )
 from dfo_pipelines.extraction.metadata import read_extraction_metadata
@@ -71,10 +70,6 @@ def _land_tables(client, *, etag: str, directory: UPath) -> LandedSnapshot:
     return LandedSnapshot(
         data_dump_updated_at=datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC),
         iati_tables_updated_at=datetime(2026, 12, 1, 22, 36, 43, tzinfo=UTC),
-        tables=[
-            LandedTable(table=table, crc32=index, compressed_size=10, size=20)
-            for index, table in enumerate(TABLES)
-        ],
     )
 
 
@@ -185,12 +180,6 @@ def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) ->
     )
     assert metadata["reporting_orgs_index_created"] == dg.TextMetadataValue(
         "2026-12-02T09:05:00+00:00"
-    )
-    assert metadata["tables"] == dg.JsonMetadataValue(
-        {
-            table: {"crc32": index, "compressed_size": 10, "size": 20}
-            for index, table in enumerate(TABLES)
-        }
     )
 
 
