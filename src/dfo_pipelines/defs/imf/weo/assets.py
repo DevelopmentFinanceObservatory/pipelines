@@ -87,7 +87,6 @@ imf_weo_raw_tables = build_raw_table_assets(
             table="raw_weo",
         )
     ],
-    metadata_table="raw_weo_metadata",
 )
 
 

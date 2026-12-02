@@ -59,14 +59,14 @@ sources:
             description: >
               Amount in millions of US dollars, US dollars per person for ODA per
               capita, or a percentage of the recipient's GNI
-      - name: raw_dac2a_metadata
+      - name: raw_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
           table.
         config:
           meta:
             dagster:
-              asset_key: ["oecd_dac2a_raw_metadata"]
+              asset_key: ["oecd_dac2a_raw_landing_metadata"]
         data_tests:
           - dbt_expectations.expect_table_row_count_to_equal:
               name: exactly_one_dac2a_metadata_row

@@ -21,8 +21,8 @@ source_release as (
         cast(
             greatest(dac1.source_release_date, weo.source_release_date) as string
         ) as imported_source_release_date
-    from {{ source("oecd_dac1", "raw_dac1_metadata") }} as dac1
-    cross join {{ source("imf_weo", "raw_weo_metadata") }} as weo
+    from {{ source("oecd_dac1", "raw_landing_metadata") }} as dac1
+    cross join {{ source("imf_weo", "raw_landing_metadata") }} as weo
 ),
 
 observation_range as (

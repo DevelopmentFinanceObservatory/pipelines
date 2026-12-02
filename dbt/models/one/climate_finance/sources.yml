@@ -284,14 +284,14 @@ sources:
           - name: grant_equiv_usd
             data_type: double
             description: Grant equivalent as the party reports it, in USD at the party's own exchange rate
-      - name: raw_climate_finance_metadata
+      - name: raw_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
           tables.
         config:
           meta:
             dagster:
-              asset_key: ["one_climate_finance_raw_metadata"]
+              asset_key: ["one_climate_finance_raw_landing_metadata"]
         data_tests:
           - dbt_expectations.expect_table_row_count_to_equal:
               name: exactly_one_metadata_row

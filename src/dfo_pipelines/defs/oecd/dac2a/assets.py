@@ -83,7 +83,6 @@ oecd_dac2a_raw_tables = build_raw_table_assets(
             renames=DAC_COLUMN_RENAMES,
         )
     ],
-    metadata_table="raw_dac2a_metadata",
 )
 
 
