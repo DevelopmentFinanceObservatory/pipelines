@@ -94,19 +94,7 @@ def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> LandedS
                 _write_csv_as_parquet(
                     archive, entry, path=directory / f"{table}.parquet"
                 )
-            with archive.open("iati/metadata.csv") as member:
-                [row] = csv.DictReader(
-                    io.TextIOWrapper(member, encoding="utf-8", newline="")
-                )
-    # metadata.csv writes UTC with no zone.
-    return LandedSnapshot(
-        data_dump_updated_at=datetime.fromisoformat(
-            row["data_dump_updated_at"]
-        ).replace(tzinfo=UTC),
-        iati_tables_updated_at=datetime.fromisoformat(
-            row["iati_tables_updated_at"]
-        ).replace(tzinfo=UTC),
-    )
+    return _read_snapshot(directory)
 
 
 def land_index(
@@ -198,3 +186,18 @@ def _write_csv_as_parquet(
         with pq.ParquetWriter(landed, batches.schema) as writer:
             for batch in batches:
                 writer.write_batch(batch)
+
+
+def _read_snapshot(directory: UPath) -> LandedSnapshot:
+    """Read the snapshot's times from the landed `metadata.parquet`"""
+    with (directory / "metadata.parquet").open("rb") as landed:
+        [row] = pq.read_table(landed).to_pylist()
+    # metadata.csv writes UTC with no zone.
+    return LandedSnapshot(
+        data_dump_updated_at=datetime.fromisoformat(
+            row["data_dump_updated_at"]
+        ).replace(tzinfo=UTC),
+        iati_tables_updated_at=datetime.fromisoformat(
+            row["iati_tables_updated_at"]
+        ).replace(tzinfo=UTC),
+    )
