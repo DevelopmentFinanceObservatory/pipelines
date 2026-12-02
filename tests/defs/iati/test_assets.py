@@ -145,13 +145,13 @@ def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) ->
     assert check_outcomes(result) == {"files_not_empty": True}
     recorded = read_extraction_metadata(
         UPath(directory),
-        release_names=("snapshot", "datasets_index", "reporting_orgs_index"),
+        release_names=("tables", "datasets_index", "reporting_orgs_index"),
     )
     assert {
         name: release_date.isoformat()
         for name, release_date in recorded.release_dates.items()
     } == {
-        "snapshot": "2026-12-01",
+        "tables": "2026-12-01",
         "datasets_index": "2026-12-02",
         "reporting_orgs_index": "2026-12-02",
     }

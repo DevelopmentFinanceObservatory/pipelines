@@ -49,7 +49,7 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
         )
     return FetchedRelease(
         release_dates={
-            "snapshot": data_dump_updated_at.date(),
+            "tables": data_dump_updated_at.date(),
             "datasets_index": datasets_index_created.date(),
             "reporting_orgs_index": reporting_orgs_index_created.date(),
         },
@@ -73,7 +73,6 @@ iati_landing = build_landing_asset(
         "reporting_orgs.parquet",
     ],
     fetch=fetch_iati,
-    # Automation only reruns the landing on a new data version
     retry_policy=dg.RetryPolicy(
         max_retries=3, delay=300, backoff=dg.Backoff.EXPONENTIAL
     ),
