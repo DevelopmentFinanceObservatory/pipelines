@@ -1,12 +1,10 @@
-"""Fetch IATI data: tables from the IATI Tables snapshot, and the Bulk Data Service
-indexes.
+"""Fetch the IATI Tables snapshot and the Bulk Data Service indexes.
 
 IATI Tables publishes its whole corpus as one zip of CSVs. Each table is read
 straight out of the remote zip with HTTP range requests pinned to one ETag, so
 every file a landing writes comes from the same snapshot.
 """
 
-import contextlib
 import csv
 import io
 import json
@@ -14,6 +12,7 @@ import zipfile
 from collections.abc import Buffer, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from time import sleep
 from typing import override
 
 import httpx
@@ -48,8 +47,14 @@ INDEX_TIMEOUT_SECONDS = 300
 
 # Reopens of a dropped range stream in a row, with no bytes between, before giving up.
 MAX_STREAM_RESUMES = 5
+# The wait before the first reopen, doubling before each one after it in a row.
+FIRST_RESUME_DELAY_SECONDS = 1
 
-CSV_BLOCK_SIZE = 64 << 20  # 64 MiB
+CSV_BLOCK_SIZE = 16 << 20  # 16 MiB
+
+
+class TablesZipChangedError(Exception):
+    """The IATI Tables zip's ETag differs from the one it was read at"""
 
 
 @dataclass(frozen=True)
@@ -83,7 +88,7 @@ def read_snapshot(client: httpx.Client) -> TablesSnapshot:
 
     Raises:
         zipfile.BadZipFile: If the zip has no readable central directory.
-        ValueError: If the zip changes while it is read.
+        TablesZipChangedError: If the zip changes while it is read.
     """
     etag, size = _head_zip(client)
     with (
@@ -109,11 +114,11 @@ def land_tables(
     and a quoted empty field is an empty string.
 
     Raises:
-        ValueError: If the zip is no longer at `etag`, or moves from it before the
-            last table is landed.
+        TablesZipChangedError: If the zip's ETag is not `etag`, or changes from it
+            before the last table is landed.
         zipfile.BadZipFile: If an entry fails its CRC32 check.
     """
-    # The pinned reads raise if the zip is no longer at `etag`.
+    # The pinned reads raise if the zip's ETag is not `etag`.
     _, size = _head_zip(client)
     landed = []
     with (
@@ -133,7 +138,7 @@ def land_tables(
             )
     final_etag, _ = _head_zip(client)
     if final_etag != etag:
-        raise ValueError(
+        raise TablesZipChangedError(
             f"IATI Tables zip moved from ETag {etag} to {final_etag} while it was "
             "landed: observe it again"
         )
@@ -174,29 +179,38 @@ def _head_zip(client: httpx.Client) -> tuple[str, int]:
     """The zip's ETag and size in bytes
 
     Raises:
-        ValueError: If the response carries no ETag.
+        ValueError: If the response carries no ETag or no size.
     """
     response = client.head(TABLES_ZIP_URL, timeout=HEAD_TIMEOUT_SECONDS)
     response.raise_for_status()
     etag = response.headers.get("etag")
     if etag is None:
         raise ValueError(f"IATI Tables zip has no ETag: {TABLES_ZIP_URL}")
-    return etag, int(response.headers["content-length"])
+    size = response.headers.get("content-length")
+    if size is None:
+        raise ValueError(f"IATI Tables zip has no Content-Length: {TABLES_ZIP_URL}")
+    return etag, int(size)
 
 
 def _land_entry(
     archive: zipfile.ZipFile, entry: zipfile.ZipInfo, *, path: UPath
 ) -> None:
-    """Stream a CSV entry into an all-string parquet file at `path`"""
+    """Stream a CSV entry into an all-string parquet file at `path`
+
+    Raises:
+        ValueError: If the entry has no header.
+    """
     with archive.open(entry) as member:
         header = next(
-            csv.reader(io.TextIOWrapper(member, encoding="utf-8", newline=""))
+            csv.reader(io.TextIOWrapper(member, encoding="utf-8", newline="")), None
         )
+    if header is None:
+        raise ValueError(f"IATI Tables zip entry {entry.filename} has no header")
     read_options = pacsv.ReadOptions(
         column_names=header, skip_rows=1, block_size=CSV_BLOCK_SIZE
     )
     parse_options = pacsv.ParseOptions(newlines_in_values=True)
-    # Only the empty string is null: pyarrow's default list would turn the
+    # Only the empty string is null. pyarrow's default list would turn the
     # unquoted country code NA, Namibia, into a null.
     convert_options = pacsv.ConvertOptions(
         column_types=dict.fromkeys(header, pa.string()),
@@ -293,37 +307,48 @@ class _PinnedZipReader(io.RawIOBase):
                 times in a row with no bytes between. Not an OSError, which zipfile
                 would report as a zip with no central directory.
         """
-        for _ in range(MAX_STREAM_RESUMES + 1):
-            with contextlib.suppress(httpx.TransportError):
+        dropped: httpx.TransportError | None = None
+        for resume in range(MAX_STREAM_RESUMES + 1):
+            if resume > 0:
+                sleep(FIRST_RESUME_DELAY_SECONDS * 2 ** (resume - 1))
+            try:
                 if self._chunks is None:
                     self._chunks = self._open_stream()
                 for chunk in self._chunks:
                     if chunk:
                         return chunk
+            except httpx.TransportError as error:
+                dropped = error
             # The stream broke or ended short of the zip's end.
             self._close_stream()
         raise httpx.ReadError(
-            f"IATI Tables zip stream dropped {MAX_STREAM_RESUMES + 1} times in a row "
-            f"at byte {self._position} of {self._size}"
-        )
+            f"IATI Tables zip {TABLES_ZIP_URL} at ETag {self._etag} dropped "
+            f"{MAX_STREAM_RESUMES + 1} times in a row at byte {self._position} of "
+            f"{self._size}"
+        ) from dropped
 
     def _open_stream(self) -> Iterator[bytes]:
         """Open a streamed range from the position to the end, pinned to the ETag
 
         Raises:
-            ValueError: If the server answers with anything but a range of the zip
-                at the ETag.
+            TablesZipChangedError: If the server answers with anything but a range
+                of the zip at the ETag.
         """
+        # Unencoded, so the range's offsets are the zip's.
         request = self._client.build_request(
             "GET",
             TABLES_ZIP_URL,
-            headers={"Range": f"bytes={self._position}-", "If-Range": self._etag},
+            headers={
+                "Range": f"bytes={self._position}-",
+                "If-Range": self._etag,
+                "Accept-Encoding": "identity",
+            },
             timeout=RANGE_TIMEOUT_SECONDS,
         )
         response = self._client.send(request, stream=True)
         if response.status_code != httpx.codes.PARTIAL_CONTENT:
             response.close()
-            raise ValueError(
+            raise TablesZipChangedError(
                 f"IATI Tables zip answered a range request pinned to ETag "
                 f"{self._etag} with {response.status_code}, so it has changed or "
                 "refuses ranges: observe it again"

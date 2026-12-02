@@ -1,4 +1,5 @@
 import io
+import itertools
 import json
 import re
 import zipfile
@@ -17,8 +18,10 @@ from dfo_pipelines.extraction.iati import (
     DATASETS_INDEX_URL,
     MAX_STREAM_RESUMES,
     TABLES,
+    TABLES_ZIP_URL,
     LandedTable,
     TablesSnapshot,
+    TablesZipChangedError,
     land_index,
     land_tables,
     read_snapshot,
@@ -31,7 +34,7 @@ METADATA_CSV = (
     "2026-12-01 15:29:13,2026-12-01 22:36:43\n"
 )
 
-# As Postgres COPY ... WITH CSV HEADER writes it: an unquoted empty field is NULL,
+# As Postgres COPY ... WITH CSV HEADER writes it, an unquoted empty field is NULL,
 # a quoted one an empty string, and a quoted value may hold a newline.
 RECIPIENTCOUNTRY_CSV = (
     "_link,code,percentage,narrative\n"
@@ -63,8 +66,9 @@ def _zip_bytes(compression: int = zipfile.ZIP_DEFLATED) -> bytes:
 
 @dataclass
 class TablesServer:
-    """Serves a zip as Apache does: HEAD gives the ETag and size, and a GET with a
-    matching If-Range gets 206 with the range, any other GET 200 with the whole zip
+    """Serves a zip as Apache does, with HEAD giving the ETag and size, a GET with a
+    matching If-Range getting 206 with the range, and any other GET 200 with the
+    whole zip
 
     Attributes:
         body: The zip served.
@@ -74,6 +78,7 @@ class TablesServer:
         drop_after: Bytes a dropped stream delivers first.
         gets: GETs served.
         heads: HEADs served.
+        encodings: The Accept-Encoding of each GET.
     """
 
     body: bytes
@@ -83,6 +88,7 @@ class TablesServer:
     drop_after: int = 0
     gets: int = field(default=0, init=False)
     heads: int = field(default=0, init=False)
+    encodings: list[str | None] = field(default_factory=list, init=False)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if request.method == "HEAD":
@@ -92,6 +98,7 @@ class TablesServer:
                 200, headers={"ETag": etag, "Content-Length": str(len(self.body))}
             )
         self.gets += 1
+        self.encodings.append(request.headers.get("accept-encoding"))
         if request.headers.get("if-range") != self.etag:
             return httpx.Response(200, headers={"ETag": self.etag}, content=self.body)
         matched = re.fullmatch(r"bytes=(\d+)-", request.headers["range"])
@@ -117,6 +124,14 @@ class TablesServer:
 
 def _landed_table(directory: Path, table: str) -> pa.Table:
     return pq.read_table(directory / f"{table}.parquet")
+
+
+@pytest.fixture(autouse=True)
+def resume_delays(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The waits before each stream reopen, recorded in place of sleeping"""
+    delays: list[float] = []
+    monkeypatch.setattr("dfo_pipelines.extraction.iati.sleep", delays.append)
+    return delays
 
 
 def test_read_snapshot_reads_the_etag_and_dump_times() -> None:
@@ -196,10 +211,13 @@ def test_land_tables_keeps_values_as_strings_as_published(
 def test_land_tables_raises_when_the_zip_changed_since_it_was_observed(
     tmp_path: Path,
 ) -> None:
-    """Test a zip no longer at the observed ETag is not landed"""
+    """Test a zip whose ETag differs from the observed one raises"""
     server = TablesServer(_zip_bytes(), etag='"snapshot-2"')
 
-    with server.client() as client, pytest.raises(ValueError, match="snapshot-1"):
+    with (
+        server.client() as client,
+        pytest.raises(TablesZipChangedError, match="snapshot-1"),
+    ):
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
 
@@ -209,7 +227,10 @@ def test_land_tables_raises_when_the_zip_moves_after_the_last_table(
     """Test a zip that moves once every table is read fails the final ETag check"""
     server = TablesServer(_zip_bytes(), later_etag='"snapshot-2"')
 
-    with server.client() as client, pytest.raises(ValueError, match="snapshot-2"):
+    with (
+        server.client() as client,
+        pytest.raises(TablesZipChangedError, match="snapshot-2"),
+    ):
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
 
@@ -245,18 +266,74 @@ def test_land_tables_resumes_a_dropped_stream(tmp_path: Path) -> None:
         ), table
 
 
-def test_land_tables_gives_up_on_a_stream_that_keeps_dropping(tmp_path: Path) -> None:
+def test_land_tables_gives_up_on_a_stream_that_keeps_dropping(
+    tmp_path: Path, resume_delays: list[float]
+) -> None:
     """Test a stream that drops with no bytes, more times in a row than the bound,
-    raises"""
+    raises from the last drop, after doubling waits between reopens"""
     server = TablesServer(_zip_bytes(), drops=MAX_STREAM_RESUMES + 1)
 
-    with server.client() as client, pytest.raises(httpx.ReadError, match="dropped"):
+    with (
+        server.client() as client,
+        pytest.raises(httpx.ReadError, match="dropped") as raised,
+    ):
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
+
+    assert TABLES_ZIP_URL in str(raised.value)
+    assert ETAG in str(raised.value)
+    assert isinstance(raised.value.__cause__, httpx.ReadError)
+    assert str(raised.value.__cause__) == "connection reset"
+    assert len(resume_delays) == MAX_STREAM_RESUMES
+    assert all(
+        later == 2 * earlier for earlier, later in itertools.pairwise(resume_delays)
+    )
+    assert resume_delays[0] > 0
+
+
+def test_land_tables_requests_ranges_unencoded(tmp_path: Path) -> None:
+    """Test every ranged GET asks for the zip's own bytes, so its offsets hold"""
+    server = TablesServer(_zip_bytes())
+
+    with server.client() as client:
+        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
+
+    assert server.encodings
+    assert set(server.encodings) == {"identity"}
+
+
+def test_land_tables_raises_on_an_entry_with_no_header(tmp_path: Path) -> None:
+    """Test an empty entry raises an error naming it"""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for table in TABLES:
+            archive.writestr(
+                f"iati/{table}.csv", "" if table == "activity" else _table_csv(table)
+            )
+    server = TablesServer(buffer.getvalue())
+
+    with (
+        server.client() as client,
+        pytest.raises(ValueError, match=re.escape("iati/activity.csv")),
+    ):
+        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
+
+
+def test_read_snapshot_raises_on_a_zip_with_no_size() -> None:
+    """Test a HEAD with no Content-Length raises an error naming the zip"""
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, headers={"ETag": ETAG})
+    )
+
+    with (
+        httpx.Client(transport=transport) as client,
+        pytest.raises(ValueError, match=re.escape(TABLES_ZIP_URL)),
+    ):
+        read_snapshot(client)
 
 
 def test_land_tables_reads_each_entry_in_one_stream(tmp_path: Path) -> None:
     """Test landing makes no more GETs than reading the snapshot makes to open the
-    zip's directory, plus two per table: one for its header and one for its rows
+    zip's directory, plus two per table, one for its header and one for its rows
 
     Fewer when an entry is read to its end before the next starts, in one stream.
     """
@@ -297,9 +374,27 @@ def test_land_index_writes_the_index_as_published(tmp_path: Path) -> None:
     assert index_created == datetime(2026, 12, 2, 8, 51, 41, tzinfo=UTC)
 
 
+def test_land_index_returns_the_creation_time_in_utc(tmp_path: Path) -> None:
+    """Test a creation time with another offset is returned as UTC, on the UTC
+    date"""
+    published = json.dumps({"index_created": "2026-12-02 01:30:00+05:00"}).encode()
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=published)
+    )
+
+    with httpx.Client(transport=transport) as client:
+        index_created = land_index(
+            client, DATASETS_INDEX_URL, UPath(tmp_path / "index.json")
+        )
+
+    assert index_created == datetime(2026, 12, 1, 20, 30, tzinfo=UTC)
+    assert index_created.tzinfo == UTC
+    assert index_created.date().isoformat() == "2026-12-01"
+
+
 def test_land_index_raises_on_a_creation_time_with_no_zone(tmp_path: Path) -> None:
-    """Test an index_created with no time zone raises rather than being read as
-    local time"""
+    """Test an index_created with no time zone raises, since it would otherwise be
+    read as local time"""
     published = json.dumps({"index_created": "2026-12-02 08:51:41"}).encode()
     transport = httpx.MockTransport(
         lambda request: httpx.Response(200, content=published)

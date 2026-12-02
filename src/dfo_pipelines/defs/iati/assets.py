@@ -12,6 +12,7 @@ from dfo_pipelines.extraction.iati import (
     REPORTING_ORGS_INDEX_URL,
     TABLES,
     TABLES_ZIP_URL,
+    TablesZipChangedError,
     land_index,
     land_tables,
     read_snapshot,
@@ -32,7 +33,7 @@ OBSERVATION_CRON = "0 3,9,15,21 * * *"
     automation_condition=dg.AutomationCondition.on_cron(OBSERVATION_CRON),
 )
 def iati_source() -> dg.ObserveResult:
-    """Observed IATI Tables snapshot: the date of its data dump and the zip's ETag.
+    """Observed IATI Tables snapshot, by the date of its data dump and the zip's ETag.
 
     The date is read from the zip's `metadata.csv` with range requests, so the
     observation does not download the zip.
@@ -58,11 +59,19 @@ def iati_source() -> dg.ObserveResult:
 
 def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
     """Write the tables of the snapshot the observation saw, then the Bulk Data
-    Service indexes, to `directory`"""
+    Service indexes, to `directory`
+
+    Raises:
+        dg.Failure: If the zip's ETag differs from the observed one, a snapshot
+            no retry can land.
+    """
     with httpx.Client(follow_redirects=True) as client:
-        tables = land_tables(
-            client, etag=observation.metadata["etag"], directory=directory
-        )
+        try:
+            tables = land_tables(
+                client, etag=observation.metadata["etag"], directory=directory
+            )
+        except TablesZipChangedError as changed:
+            raise dg.Failure(str(changed), allow_retries=False) from changed
         datasets_index_created = land_index(
             client, DATASETS_INDEX_URL, directory / DATASETS_INDEX_FILE
         )
@@ -98,13 +107,16 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
     )
 
 
-def _index_lists(file: str, key: str):
-    """Check that the JSON file's `key` list has entries"""
+def _lists_datasets(landing_directory: UPath) -> bool:
+    """Whether the landed datasets index lists at least one dataset"""
+    index = json.loads((landing_directory / DATASETS_INDEX_FILE).read_bytes())
+    return bool(index["datasets"])
 
-    def check(directory: UPath) -> bool:
-        return bool(json.loads((directory / file).read_bytes())[key])
 
-    return check
+def _lists_reporting_orgs(landing_directory: UPath) -> bool:
+    """Whether the landed reporting orgs index lists at least one organisation"""
+    index = json.loads((landing_directory / REPORTING_ORGS_INDEX_FILE).read_bytes())
+    return bool(index["reporting_orgs"])
 
 
 iati_landing = build_landing_asset(
@@ -119,10 +131,8 @@ iati_landing = build_landing_asset(
     ],
     fetch=fetch_iati,
     checks={
-        "datasets_index_lists_datasets": _index_lists(DATASETS_INDEX_FILE, "datasets"),
-        "reporting_orgs_index_lists_organisations": _index_lists(
-            REPORTING_ORGS_INDEX_FILE, "reporting_orgs"
-        ),
+        "datasets_index_lists_datasets": _lists_datasets,
+        "reporting_orgs_index_lists_organisations": _lists_reporting_orgs,
     },
     # Automation only reruns the landing on a new data version
     retry_policy=dg.RetryPolicy(

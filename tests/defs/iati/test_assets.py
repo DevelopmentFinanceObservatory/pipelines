@@ -10,6 +10,7 @@ import pytest
 from upath import UPath
 
 from dfo_pipelines.defs.iati.assets import (
+    OBSERVATION_CRON,
     iati_landing,
     iati_source,
 )
@@ -20,6 +21,7 @@ from dfo_pipelines.extraction.iati import (
     TABLES_ZIP_URL,
     LandedTable,
     TablesSnapshot,
+    TablesZipChangedError,
 )
 from dfo_pipelines.extraction.metadata import read_extraction_metadata
 from tests.helpers import (
@@ -81,40 +83,51 @@ def _land_tables(client, *, etag: str, directory: UPath) -> list[LandedTable]:
     ]
 
 
-def _land_index(
-    *, empty: str | None = None, created: dict[str, datetime] = INDEX_CREATED
-):
+def _land_index(*, empty: str | None = None):
     """A stand-in for `land_index` writing a one-entry list, or none for the index
     at the `empty` URL"""
 
     def land_index(client, url: str, path: UPath) -> datetime:
         entries = [] if url == empty else ["entry"]
         path.write_text(json.dumps({INDEX_LISTS[url]: entries}))
-        return created[url]
+        return INDEX_CREATED[url]
 
     return land_index
 
 
 def _materialize(
-    tmp_path: Path, *, land_index=None, raise_on_error: bool = True
+    tmp_path: Path,
+    *,
+    land_index=None,
+    land_tables=_land_tables,
+    raise_on_error: bool = True,
 ) -> tuple[dg.ExecuteInProcessResult, list[str]]:
     """Land the observed snapshot, returning the ETags `land_tables` was given"""
     instance = dg.DagsterInstance.ephemeral()
     _record_observation(instance)
     etags: list[str] = []
 
-    def land_tables(client, *, etag: str, directory: UPath) -> list[LandedTable]:
+    def record_etag(client, *, etag: str, directory: UPath) -> list[LandedTable]:
         etags.append(etag)
-        return _land_tables(client, etag=etag, directory=directory)
+        return land_tables(client, etag=etag, directory=directory)
 
     with (
-        patch("dfo_pipelines.defs.iati.assets.land_tables", land_tables),
+        patch("dfo_pipelines.defs.iati.assets.land_tables", record_etag),
         patch("dfo_pipelines.defs.iati.assets.land_index", land_index or _land_index()),
     ):
         result = materialize_landing(
             iati_landing, tmp_path, instance=instance, raise_on_error=raise_on_error
         )
     return result, etags
+
+
+def test_source_is_observed_clear_of_the_tables_upload() -> None:
+    """Test no observation falls in an hour the Tables upload touches, between 22:30
+    and 00:30 UTC"""
+    hours = {int(hour) for hour in OBSERVATION_CRON.split()[1].split(",")}
+
+    assert hours
+    assert not hours & {22, 23, 0}
 
 
 def test_source_observes_the_snapshot_date_and_etag() -> None:
@@ -204,3 +217,22 @@ def test_landing_check_fails_on_an_index_with_no_entries(
     outcomes = check_outcomes(result)
     assert not outcomes[check]
     assert [name for name, passed in outcomes.items() if not passed] == [check]
+
+
+def test_landing_fails_without_retries_when_the_zip_changed(tmp_path: Path) -> None:
+    """Test a zip whose ETag differs from the observed one fails the landing on its
+    first attempt, since a retry would meet the same changed zip"""
+
+    def land_tables(client, *, etag: str, directory: UPath) -> list[LandedTable]:
+        raise TablesZipChangedError("moved")
+
+    result, _ = _materialize(tmp_path, land_tables=land_tables, raise_on_error=False)
+
+    assert not result.success
+    assert [event.event_type for event in result.all_events].count(
+        dg.DagsterEventType.STEP_UP_FOR_RETRY
+    ) == 0
+    [failure] = result.get_step_failure_events()
+    error = failure.step_failure_data.error
+    assert error is not None
+    assert error.cls_name == "Failure"

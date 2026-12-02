@@ -499,9 +499,9 @@ def _first_requested_ticks(
     return first_requested_tick
 
 
-def test_every_source_is_observed_once_a_day() -> None:
-    """Test each observable source requests an observation on a daily cron, and
-    IATI on its own cron, timed around the Tables upload
+def test_every_source_is_observed_on_its_cron() -> None:
+    """Test each observable source requests an observation on a daily cron, except
+    IATI, which has its own cron
 
     The sources are written by hand, so this is the one place their cadence is
     pinned.
