@@ -56,7 +56,7 @@ def read_etag(client: httpx.Client) -> str:
     return etag
 
 
-def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> datetime:
+def fetch_tables(client: httpx.Client, *, etag: str, directory: UPath) -> datetime:
     """Download the zip at `etag`, write each of `TABLES` to `<table>.parquet` in
     `directory`, and return when the data dump the tables were built from was taken
 
@@ -79,7 +79,7 @@ def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> datetim
     return _read_data_dump_time(directory)
 
 
-def land_index(
+def fetch_index(
     client: httpx.Client, url: str, directory: UPath, *, name: str
 ) -> datetime:
     """Write the Bulk Data Service index at `url` to `<name>.json` in `directory` as

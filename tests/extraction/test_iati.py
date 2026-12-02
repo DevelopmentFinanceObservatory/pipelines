@@ -16,8 +16,8 @@ from dfo_pipelines.extraction.iati import (
     DATASETS_INDEX_URL,
     TABLES,
     TABLES_ZIP_URL,
-    land_index,
-    land_tables,
+    fetch_index,
+    fetch_tables,
     read_etag,
 )
 
@@ -100,13 +100,15 @@ def test_read_etag_raises_on_a_zip_with_no_etag() -> None:
         read_etag(client)
 
 
-def test_land_tables_writes_every_table_and_returns_the_data_dump_time(
+def test_fetch_tables_writes_every_table_and_returns_the_data_dump_time(
     tmp_path: Path,
 ) -> None:
     """Test each table lands as parquet with its row count, and metadata.csv's data
     dump time is returned as UTC"""
     with TablesServer(_zip_bytes()).client() as client:
-        data_dump_updated_at = land_tables(client, etag=ETAG, directory=UPath(tmp_path))
+        data_dump_updated_at = fetch_tables(
+            client, etag=ETAG, directory=UPath(tmp_path)
+        )
 
     assert data_dump_updated_at == datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC)
     assert sorted(path.name for path in tmp_path.iterdir()) == sorted(
@@ -119,7 +121,7 @@ def test_land_tables_writes_every_table_and_returns_the_data_dump_time(
         assert _landed_table(tmp_path, table).num_rows == expected_rows, table
 
 
-def test_land_tables_keeps_values_as_strings_as_published(
+def test_fetch_tables_keeps_values_as_strings_as_published(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Test every column is a string, NULL stays apart from "", a quoted newline is
@@ -128,7 +130,7 @@ def test_land_tables_keeps_values_as_strings_as_published(
     monkeypatch.setattr("dfo_pipelines.extraction.iati.CSV_BLOCK_SIZE", 48)
 
     with TablesServer(_zip_bytes()).client() as client:
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
+        fetch_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
     landed = _landed_table(tmp_path, "recipientcountry")
     assert landed.schema == pa.schema(
@@ -141,7 +143,7 @@ def test_land_tables_keeps_values_as_strings_as_published(
     ]
 
 
-def test_land_tables_raises_when_the_zip_changed_since_it_was_observed(
+def test_fetch_tables_raises_when_the_zip_changed_since_it_was_observed(
     tmp_path: Path,
 ) -> None:
     """Test a zip at another ETag, which the server refuses for the If-Match, raises"""
@@ -151,10 +153,10 @@ def test_land_tables_raises_when_the_zip_changed_since_it_was_observed(
         server.client() as client,
         pytest.raises(httpx.HTTPStatusError, match="412"),
     ):
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
+        fetch_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
 
-def test_land_tables_raises_on_a_crc_mismatch(tmp_path: Path) -> None:
+def test_fetch_tables_raises_on_a_crc_mismatch(tmp_path: Path) -> None:
     """Test an entry whose bytes differ from its recorded CRC32 raises"""
     body = _zip_bytes(compression=zipfile.ZIP_STORED)
     # Change one byte of a stored value, leaving the CSV well formed.
@@ -165,10 +167,10 @@ def test_land_tables_raises_on_a_crc_mismatch(tmp_path: Path) -> None:
         TablesServer(corrupted).client() as client,
         pytest.raises(zipfile.BadZipFile, match="CRC"),
     ):
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
+        fetch_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
 
-def _land_published_index(
+def _fetch_published_index(
     directory: Path, published: bytes, *, name: str = "datasets"
 ) -> datetime:
     transport = httpx.MockTransport(
@@ -179,10 +181,10 @@ def _land_published_index(
         )
     )
     with httpx.Client(transport=transport) as client:
-        return land_index(client, DATASETS_INDEX_URL, UPath(directory), name=name)
+        return fetch_index(client, DATASETS_INDEX_URL, UPath(directory), name=name)
 
 
-def test_land_index_writes_the_index_as_published(tmp_path: Path) -> None:
+def test_fetch_index_writes_the_index_as_published(tmp_path: Path) -> None:
     """Test the index's bytes are written unchanged and its creation time returned"""
     published = (
         b'{"datasets": [{"short_name": "a"}],\n'
@@ -190,13 +192,13 @@ def test_land_index_writes_the_index_as_published(tmp_path: Path) -> None:
         b' "index_created_unix_timestamp": 1796201501}'
     )
 
-    index_created = _land_published_index(tmp_path, published)
+    index_created = _fetch_published_index(tmp_path, published)
 
     assert (tmp_path / "datasets.json").read_bytes() == published
     assert index_created == datetime(2026, 12, 2, 8, 51, 41, tzinfo=UTC)
 
 
-def test_land_index_writes_its_list_as_parquet_in_published_types(
+def test_fetch_index_writes_its_list_as_parquet_in_published_types(
     tmp_path: Path,
 ) -> None:
     """Test the index's list becomes one row per entry, nested objects structs and
@@ -215,7 +217,7 @@ def test_land_index_writes_its_list_as_parquet_in_published_types(
         {"reporting_orgs": entries, "index_created": "2026-12-02 08:51:41+00:00"}
     ).encode()
 
-    _land_published_index(tmp_path, published, name="reporting_orgs")
+    _fetch_published_index(tmp_path, published, name="reporting_orgs")
 
     landed = pq.read_table(tmp_path / "reporting_orgs.parquet")
     assert landed.schema.field("short_name").type == pa.string()
@@ -225,7 +227,7 @@ def test_land_index_writes_its_list_as_parquet_in_published_types(
     assert landed.to_pylist() == entries
 
 
-def test_land_index_raises_on_a_field_with_mixed_types(tmp_path: Path) -> None:
+def test_fetch_index_raises_on_a_field_with_mixed_types(tmp_path: Path) -> None:
     """Test a field whose values differ in JSON type raises rather than being
     coerced to one"""
     published = json.dumps(
@@ -236,17 +238,17 @@ def test_land_index_raises_on_a_field_with_mixed_types(tmp_path: Path) -> None:
     ).encode()
 
     with pytest.raises(pa.ArrowInvalid):
-        _land_published_index(tmp_path, published)
+        _fetch_published_index(tmp_path, published)
 
 
-def test_land_index_returns_the_creation_time_in_utc(tmp_path: Path) -> None:
+def test_fetch_index_returns_the_creation_time_in_utc(tmp_path: Path) -> None:
     """Test a creation time with another offset is returned as UTC, on the UTC
     date"""
     published = json.dumps(
         {"datasets": [], "index_created": "2026-12-02 01:30:00+05:00"}
     ).encode()
 
-    index_created = _land_published_index(tmp_path, published)
+    index_created = _fetch_published_index(tmp_path, published)
 
     assert index_created == datetime(2026, 12, 1, 20, 30, tzinfo=UTC)
     assert index_created.tzinfo == UTC

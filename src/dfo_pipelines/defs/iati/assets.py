@@ -9,8 +9,8 @@ from dfo_pipelines.extraction.iati import (
     REPORTING_ORGS_INDEX_URL,
     TABLES,
     TABLES_ZIP_URL,
-    land_index,
-    land_tables,
+    fetch_index,
+    fetch_tables,
     read_etag,
 )
 from dfo_pipelines.extraction.metadata import FetchedRelease
@@ -43,13 +43,13 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
     Service indexes, to `directory`"""
     # Bounds each wait for the server, not a whole download.
     with httpx.Client(follow_redirects=True, timeout=300) as client:
-        data_dump_updated_at = land_tables(
+        data_dump_updated_at = fetch_tables(
             client, etag=observation.metadata["etag"], directory=directory
         )
-        datasets_index_created = land_index(
+        datasets_index_created = fetch_index(
             client, DATASETS_INDEX_URL, directory, name="datasets"
         )
-        reporting_orgs_index_created = land_index(
+        reporting_orgs_index_created = fetch_index(
             client, REPORTING_ORGS_INDEX_URL, directory, name="reporting_orgs"
         )
     return FetchedRelease(

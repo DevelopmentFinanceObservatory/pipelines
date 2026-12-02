@@ -62,17 +62,17 @@ def _record_observation(instance: dg.DagsterInstance) -> None:
     )
 
 
-def _land_tables(client, *, etag: str, directory: UPath) -> datetime:
+def _fetch_tables(client, *, etag: str, directory: UPath) -> datetime:
     for table in TABLES:
         pq.write_table(pa.table({"id": ["a"]}), directory / f"{table}.parquet")
     return datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC)
 
 
-def _land_index(*, empty: str | None = None):
-    """A stand-in for `land_index` writing a one-entry list, or none for the index
+def _fetch_index(*, empty: str | None = None):
+    """A stand-in for `fetch_index` writing a one-entry list, or none for the index
     at the `empty` URL"""
 
-    def land_index(client, url: str, directory: UPath, *, name: str) -> datetime:
+    def fetch_index(client, url: str, directory: UPath, *, name: str) -> datetime:
         entries = [] if url == empty else ["entry"]
         (directory / f"{name}.json").write_text(json.dumps({name: entries}))
         pq.write_table(
@@ -81,28 +81,30 @@ def _land_index(*, empty: str | None = None):
         )
         return INDEX_CREATED[url]
 
-    return land_index
+    return fetch_index
 
 
 def _materialize(
     tmp_path: Path,
     *,
-    land_index=None,
-    land_tables=_land_tables,
+    fetch_index=None,
+    fetch_tables=_fetch_tables,
     raise_on_error: bool = True,
 ) -> tuple[dg.ExecuteInProcessResult, list[str]]:
-    """Land the observed snapshot, returning the ETags `land_tables` was given"""
+    """Land the observed snapshot, returning the ETags `fetch_tables` was given"""
     instance = dg.DagsterInstance.ephemeral()
     _record_observation(instance)
     etags: list[str] = []
 
     def record_etag(client, *, etag: str, directory: UPath) -> datetime:
         etags.append(etag)
-        return land_tables(client, etag=etag, directory=directory)
+        return fetch_tables(client, etag=etag, directory=directory)
 
     with (
-        patch("dfo_pipelines.defs.iati.assets.land_tables", record_etag),
-        patch("dfo_pipelines.defs.iati.assets.land_index", land_index or _land_index()),
+        patch("dfo_pipelines.defs.iati.assets.fetch_tables", record_etag),
+        patch(
+            "dfo_pipelines.defs.iati.assets.fetch_index", fetch_index or _fetch_index()
+        ),
     ):
         result = materialize_landing(
             iati_landing, tmp_path, instance=instance, raise_on_error=raise_on_error
@@ -181,7 +183,7 @@ def test_landing_check_fails_on_an_index_with_no_entries(
 ) -> None:
     """Test the landing's file check fails when either index lists nothing"""
     result, _ = _materialize(
-        tmp_path, land_index=_land_index(empty=url), raise_on_error=False
+        tmp_path, fetch_index=_fetch_index(empty=url), raise_on_error=False
     )
 
     assert check_outcomes(result) == {"files_not_empty": False}
