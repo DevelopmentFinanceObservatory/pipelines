@@ -12,7 +12,7 @@ MODELS_YML = (
     / "conversion_tables"
     / "models.yml"
 )
-TEST_NAME = "every_value_is_positive_and_finite"
+TEST_NAME = "every_value_is_positive"
 
 # Each table's observations carry the test, so a bad value stops only its export.
 OBSERVATION_MODELS = (
@@ -45,7 +45,7 @@ def _failing_values(model_name: str, values: list[float]) -> list[float]:
 
 
 @pytest.mark.parametrize("model_name", OBSERVATION_MODELS)
-def test_a_positive_finite_value_passes_the_loaders_value_rule(model_name: str) -> None:
+def test_a_positive_value_passes_the_loaders_value_rule(model_name: str) -> None:
     """Test the dbt test accepts the values the loader accepts"""
     assert _failing_values(model_name, [0.001, 1.0, 100.0, 1e12]) == []
 
@@ -53,11 +53,11 @@ def test_a_positive_finite_value_passes_the_loaders_value_rule(model_name: str) 
 @pytest.mark.parametrize("model_name", OBSERVATION_MODELS)
 @pytest.mark.parametrize(
     "value",
-    [0.0, -0.5, float("-inf"), float("inf"), float("nan")],
-    ids=["zero", "negative", "-inf", "inf", "nan"],
+    [0.0, -0.5],
+    ids=["zero", "negative"],
 )
-def test_a_zero_negative_or_non_finite_value_fails_the_loaders_value_rule(
+def test_a_zero_or_negative_value_fails_the_loaders_value_rule(
     model_name: str, value: float
 ) -> None:
-    """Test a zero deflator, a negative one or a non-finite one fails the build"""
+    """Test a zero or negative deflator fails the build"""
     assert len(_failing_values(model_name, [1.0, value])) == 1

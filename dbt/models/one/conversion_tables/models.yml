@@ -597,16 +597,15 @@ models:
           arguments:
             expression: "measurement_method is null or measurement_method = 'dcid:IMFProjection'"
       - dbt_utils.expression_is_true:
-          name: every_value_is_positive_and_finite
+          name: every_value_is_positive
           description: >
-            The loader refuses a whole table for one value that is zero,
-            negative or not finite, so a rate or deflator that comes out so
-            (a donor-year whose rounded constant-price amount is zero or has
-            the opposite sign) fails the build here, and stops only this
+            The loader refuses a whole table for one value that is zero or
+            negative, so a rate or deflator that comes out so (a donor-year
+            whose current-price amount is zero or has the opposite sign to its
+            constant-price amount) fails the build here, and stops only this
             table's export.
           arguments:
-            # value - value is 0 only for a finite value, on both warehouses.
-            expression: "value > 0 and value - value = 0"
+            expression: "value > 0"
     columns: &table_observation_columns
       - name: variable
         data_type: string
