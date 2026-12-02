@@ -212,7 +212,7 @@ unit_tests:
           - {date: 2019}
           - {date: 2015}
           - {date: 2023}
-      - input: source('oecd_dac_crs', 'raw_dac_crs_metadata')
+      - input: source('oecd_dac_crs', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-08-18 23:47:05+00", source_release_date: "2025-12-15"}
     expect:
@@ -232,7 +232,7 @@ unit_tests:
       - input: ref('dc_dac_crs_observations')
         rows:
           - {date: 2023}
-      - input: source('oecd_dac_crs', 'raw_dac_crs_metadata')
+      - input: source('oecd_dac_crs', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-07-20 09:00:00+00", source_release_date: "2026-04-16"}
     expect:
@@ -251,7 +251,7 @@ unit_tests:
       - input: ref('dc_dac_crs_observations')
         rows:
           - {date: 2023}
-      - input: source('oecd_dac_crs', 'raw_dac_crs_metadata')
+      - input: source('oecd_dac_crs', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-09-11 00:00:00+00", source_release_date: "2026-01-20"}
           - {downloaded_at: "2026-09-11 00:00:00+00", source_release_date: "2026-04-16"}
@@ -277,7 +277,7 @@ unit_tests:
       - input: ref('dc_dac_crs_observations')
         rows:
           - {date: 2025}
-      - input: source('oecd_dac_crs', 'raw_dac_crs_metadata')
+      - input: source('oecd_dac_crs', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-12-20 00:00:00+00", source_release_date: "2026-04-16"}
           - {downloaded_at: "2026-12-20 00:00:00+00", source_release_date: "2026-11-30"}

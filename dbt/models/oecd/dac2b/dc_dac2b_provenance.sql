@@ -3,7 +3,7 @@ with metadata as (
         downloaded_at,
         source_release_date,
         cast(extract(year from source_release_date) as string) as release_year
-    from {{ source("oecd_dac2b", "raw_dac2b_metadata") }}
+    from {{ source("oecd_dac2b", "raw_landing_metadata") }}
 ),
 
 extraction as (

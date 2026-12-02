@@ -47,7 +47,7 @@ IDS_UNIT_MAPPING_KEY = dg.AssetKey(["world_bank_ids", "ids_unit_mapping"])
 IDS_SOURCE_KEY = dg.AssetKey("world_bank_ids_source")
 IDS_LANDING_KEY = dg.AssetKey("world_bank_ids_landing")
 IDS_RAW_TABLE_KEY = dg.AssetKey("world_bank_ids_raw_table")
-IDS_RAW_METADATA_KEY = dg.AssetKey("world_bank_ids_raw_metadata")
+IDS_RAW_METADATA_KEY = dg.AssetKey("world_bank_ids_raw_landing_metadata")
 IDS_EXPORT_KEY = dg.AssetKey("world_bank_ids_dc_export")
 
 IDS_DBT_MODEL_NAMES = (
@@ -89,25 +89,25 @@ IDS_PARENT_KEYS = {
 CRS_SOURCE_KEY = dg.AssetKey("oecd_dac_crs_source")
 CRS_LANDING_KEY = dg.AssetKey("oecd_dac_crs_landing")
 CRS_RAW_TABLE_KEY = dg.AssetKey("oecd_dac_crs_raw_table")
-CRS_RAW_METADATA_KEY = dg.AssetKey("oecd_dac_crs_raw_metadata")
+CRS_RAW_METADATA_KEY = dg.AssetKey("oecd_dac_crs_raw_landing_metadata")
 CRS_EXPORT_KEY = dg.AssetKey("oecd_dac_crs_dc_export")
 
 DAC1_SOURCE_KEY = dg.AssetKey("oecd_dac1_source")
 DAC1_LANDING_KEY = dg.AssetKey("oecd_dac1_landing")
 DAC1_RAW_TABLE_KEY = dg.AssetKey("oecd_dac1_raw_table")
-DAC1_RAW_METADATA_KEY = dg.AssetKey("oecd_dac1_raw_metadata")
+DAC1_RAW_METADATA_KEY = dg.AssetKey("oecd_dac1_raw_landing_metadata")
 DAC1_EXPORT_KEY = dg.AssetKey("oecd_dac1_dc_export")
 
 DAC2A_SOURCE_KEY = dg.AssetKey("oecd_dac2a_source")
 DAC2A_LANDING_KEY = dg.AssetKey("oecd_dac2a_landing")
 DAC2A_RAW_TABLE_KEY = dg.AssetKey("oecd_dac2a_raw_table")
-DAC2A_RAW_METADATA_KEY = dg.AssetKey("oecd_dac2a_raw_metadata")
+DAC2A_RAW_METADATA_KEY = dg.AssetKey("oecd_dac2a_raw_landing_metadata")
 DAC2A_EXPORT_KEY = dg.AssetKey("oecd_dac2a_dc_export")
 
 DAC2B_SOURCE_KEY = dg.AssetKey("oecd_dac2b_source")
 DAC2B_LANDING_KEY = dg.AssetKey("oecd_dac2b_landing")
 DAC2B_RAW_TABLE_KEY = dg.AssetKey("oecd_dac2b_raw_table")
-DAC2B_RAW_METADATA_KEY = dg.AssetKey("oecd_dac2b_raw_metadata")
+DAC2B_RAW_METADATA_KEY = dg.AssetKey("oecd_dac2b_raw_landing_metadata")
 DAC2B_EXPORT_KEY = dg.AssetKey("oecd_dac2b_dc_export")
 
 # The seven dbt models under models/oecd/dac_crs, keyed by dbt schema + name
@@ -233,7 +233,9 @@ CRS_PARENT_KEYS = SHARED_MAPPING_KEYS | {CRS_RAW_METADATA_KEY}
 IMS_SOURCE_KEY = dg.AssetKey("one_imputed_multilateral_sectors_source")
 IMS_LANDING_KEY = dg.AssetKey("one_imputed_multilateral_sectors_landing")
 IMS_RAW_TABLE_KEY = dg.AssetKey("one_imputed_multilateral_sectors_raw_table")
-IMS_RAW_METADATA_KEY = dg.AssetKey("one_imputed_multilateral_sectors_raw_metadata")
+IMS_RAW_METADATA_KEY = dg.AssetKey(
+    "one_imputed_multilateral_sectors_raw_landing_metadata"
+)
 IMS_EXPORT_KEY = dg.AssetKey("one_imputed_multilateral_sectors_dc_export")
 
 # The seven dbt models under models/one/imputed_multilateral_sectors, keyed by dbt
@@ -270,7 +272,7 @@ CLIMATE_FINANCE_ASSET_KEYS = {
         "raw_spending",
         "raw_crdf_commitments",
         "raw_btr_totals",
-        "raw_metadata",
+        "raw_landing_metadata",
     )
 } | {
     dg.AssetKey(f"{import_name}_dc_export")
@@ -280,7 +282,7 @@ CLIMATE_FINANCE_ASSET_KEYS = {
 WEO_SOURCE_KEY = dg.AssetKey("imf_weo_source")
 WEO_LANDING_KEY = dg.AssetKey("imf_weo_landing")
 WEO_RAW_TABLE_KEY = dg.AssetKey("imf_weo_raw_table")
-WEO_RAW_METADATA_KEY = dg.AssetKey("imf_weo_raw_metadata")
+WEO_RAW_METADATA_KEY = dg.AssetKey("imf_weo_raw_landing_metadata")
 WEO_EXPORT_KEY = dg.AssetKey("imf_weo_dc_export")
 
 WEO_DBT_MODEL_NAMES = (
@@ -359,9 +361,9 @@ CONVERSION_TABLES_ASSET_KEYS = {
 # What the conversion tables wait on from outside their own models.
 CONVERSION_TABLES_PARENT_KEYS = SHARED_MAPPING_KEYS | {
     dg.AssetKey(["oecd_dac1", "stg_dac1"]),
-    dg.AssetKey(["oecd_dac1_raw_metadata"]),
+    dg.AssetKey(["oecd_dac1_raw_landing_metadata"]),
     dg.AssetKey(["imf_weo", "int_weo_unified"]),
-    dg.AssetKey(["imf_weo_raw_metadata"]),
+    dg.AssetKey(["imf_weo_raw_landing_metadata"]),
     dg.AssetKey(["imf_weo", "weo_currency_mapping"]),
     dg.AssetKey(["one_conversion_tables", "currency_rate_reference"]),
 }

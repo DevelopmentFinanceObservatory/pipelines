@@ -391,7 +391,6 @@ one_imputed_multilateral_sectors_raw_tables = build_raw_table_assets(
             table="raw_imputed_multilateral_sectors",
         )
     ],
-    metadata_table="raw_imputed_multilateral_sectors_metadata",
     release_names=("crs", "multisystem"),
 )
 

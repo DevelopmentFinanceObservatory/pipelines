@@ -80,7 +80,6 @@ oecd_dac_crs_raw_tables = build_raw_table_assets(
             table="raw_dac_crs",
         )
     ],
-    metadata_table="raw_dac_crs_metadata",
 )
 
 

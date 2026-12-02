@@ -4,7 +4,7 @@
 -- node carries no next release date.
 with metadata as (
     select cast(source_release_date as string) as imported_source_release_date
-    from {{ source("one_climate_finance", "raw_climate_finance_metadata") }}
+    from {{ source("one_climate_finance", "raw_landing_metadata") }}
 ),
 
 observation_range as (

@@ -84,14 +84,14 @@ sources:
               The "YYYY-YYYY" window of years the shares were computed over. Null
               for a fixed_purpose proxy row or an unallocated row, the same rows
               with a null share_channel_code.
-      - name: raw_imputed_multilateral_sectors_metadata
+      - name: raw_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
           table.
         config:
           meta:
             dagster:
-              asset_key: ["one_imputed_multilateral_sectors_raw_metadata"]
+              asset_key: ["one_imputed_multilateral_sectors_raw_landing_metadata"]
         data_tests:
           - dbt_expectations.expect_table_row_count_to_equal:
               name: exactly_one_metadata_row
