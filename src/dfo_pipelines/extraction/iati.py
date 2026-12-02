@@ -91,7 +91,9 @@ def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> LandedS
         with zipfile.ZipFile(zip_file) as archive:
             for table in TABLES:
                 entry = archive.getinfo(f"iati/{table}.csv")
-                _land_entry(archive, entry, path=directory / f"{table}.parquet")
+                _write_csv_as_parquet(
+                    archive, entry, path=directory / f"{table}.parquet"
+                )
             with archive.open("iati/metadata.csv") as member:
                 [row] = csv.DictReader(
                     io.TextIOWrapper(member, encoding="utf-8", newline="")
@@ -158,7 +160,7 @@ def _download_zip(client: httpx.Client, *, etag: str, zip_file: IO[bytes]) -> No
             zip_file.write(chunk)
 
 
-def _land_entry(
+def _write_csv_as_parquet(
     archive: zipfile.ZipFile, entry: zipfile.ZipInfo, *, path: UPath
 ) -> None:
     """Stream a CSV entry into an all-string parquet file at `path`
