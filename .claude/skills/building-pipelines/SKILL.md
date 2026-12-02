@@ -13,7 +13,7 @@ Read `references/layers.md` when splitting the work into pull requests, and `ref
 
 ## Before building
 
-A pipeline is built from decisions made before any code: the model (StatVars, constraints, provenance) and the build choices (source and dataset names, which of the publisher's files and formats to take, how a new release is detected and how often to observe it, how provenance dates are set, which conversion recipe applies, which quality checks run). Choose the file and the schedule so the code needs no workaround: compare every endpoint and format the publisher offers before handling an awkward field, and observe often enough that the publisher's upload time doesn't matter. If you find yourself deciding a modelling question while writing SQL, stop: it belongs with those decisions, where someone can disagree with it.
+A pipeline is built from decisions made before any code: the model (StatVars, constraints, provenance) and the build choices (source and dataset names, how a new release is detected, how provenance dates are set, which conversion recipe applies, which quality checks run). If you find yourself deciding a modelling question while writing SQL, stop: it belongs with those decisions, where someone can disagree with it.
 
 Every node the pipeline references, such as the population type, measurement method, each constraint property and the Source node, has to be defined before the bundle means anything: in the bundle itself, the DFO ontology, the shared nodes or base Data Commons. No test enforces this, so the build passes and publishes dcids that resolve to nothing.
 
