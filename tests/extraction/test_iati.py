@@ -351,13 +351,9 @@ def test_land_tables_reads_each_entry_in_one_stream(tmp_path: Path) -> None:
     assert server.gets <= directory_gets + 2 * len(TABLES)
 
 
-def test_land_index_writes_the_index_as_published(tmp_path: Path) -> None:
-    """Test the index's bytes are written unchanged and its creation time returned"""
-    published = (
-        b'{"datasets": [{"short_name": "a"}],\n'
-        b' "index_created": "2026-12-02 08:51:41+00:00",'
-        b' "index_created_unix_timestamp": 1796201501}'
-    )
+def _land_published_index(
+    directory: Path, published: bytes, *, name: str = "datasets"
+) -> datetime:
     transport = httpx.MockTransport(
         lambda request: (
             httpx.Response(200, content=published)
@@ -365,27 +361,101 @@ def test_land_index_writes_the_index_as_published(tmp_path: Path) -> None:
             else httpx.Response(404)
         )
     )
-    path = UPath(tmp_path / "datasets_index.json")
-
     with httpx.Client(transport=transport) as client:
-        index_created = land_index(client, DATASETS_INDEX_URL, path)
+        return land_index(client, DATASETS_INDEX_URL, UPath(directory), name=name)
 
-    assert path.read_bytes() == published
+
+def test_land_index_writes_the_index_as_published(tmp_path: Path) -> None:
+    """Test the index's bytes are written unchanged and its creation time returned"""
+    published = (
+        b'{"datasets": [{"short_name": "a"}],\n'
+        b' "index_created": "2026-12-02 08:51:41+00:00",'
+        b' "index_created_unix_timestamp": 1796201501}'
+    )
+
+    index_created = _land_published_index(tmp_path, published)
+
+    assert (tmp_path / "datasets.json").read_bytes() == published
     assert index_created == datetime(2026, 12, 2, 8, 51, 41, tzinfo=UTC)
+
+
+def test_land_index_writes_its_list_as_parquet_in_published_types(
+    tmp_path: Path,
+) -> None:
+    """Test the index's list becomes one row per entry, nested objects structs and
+    values in their JSON types, with each `http_headers` object as JSON text"""
+    entries = [
+        {
+            "short_name": "a",
+            "last_known_good_dataset": {"content_length": 55060, "hash": None},
+            "most_recent_head_attempt": {
+                "error_occurred": True,
+                "error_details": {
+                    "http_status": 404,
+                    "http_headers": {"Content-Type": "text/html", "Server": "nginx"},
+                },
+            },
+        },
+        {
+            "short_name": "b",
+            "last_known_good_dataset": {"content_length": None, "hash": "f00"},
+            "most_recent_head_attempt": {
+                "error_occurred": False,
+                "error_details": {"http_status": None, "http_headers": {}},
+            },
+        },
+    ]
+    published = json.dumps(
+        {"reporting_orgs": entries, "index_created": "2026-12-02 08:51:41+00:00"}
+    ).encode()
+
+    _land_published_index(tmp_path, published, name="reporting_orgs")
+
+    landed = pq.read_table(tmp_path / "reporting_orgs.parquet")
+    details = landed.schema.field("most_recent_head_attempt").type.field(
+        "error_details"
+    )
+    assert landed.schema.field("short_name").type == pa.string()
+    assert landed.schema.field("last_known_good_dataset").type == pa.struct(
+        [("content_length", pa.int64()), ("hash", pa.string())]
+    )
+    assert details.type == pa.struct(
+        [("http_status", pa.int64()), ("http_headers", pa.string())]
+    )
+    rows = landed.to_pylist()
+    assert [row["short_name"] for row in rows] == ["a", "b"]
+    assert [row["most_recent_head_attempt"]["error_occurred"] for row in rows] == [
+        True,
+        False,
+    ]
+    assert [
+        json.loads(row["most_recent_head_attempt"]["error_details"]["http_headers"])
+        for row in rows
+    ] == [{"Content-Type": "text/html", "Server": "nginx"}, {}]
+
+
+def test_land_index_raises_on_a_field_with_mixed_types(tmp_path: Path) -> None:
+    """Test a field whose values differ in JSON type raises rather than being
+    coerced to one"""
+    published = json.dumps(
+        {
+            "datasets": [{"content_length": 55060}, {"content_length": "55060"}],
+            "index_created": "2026-12-02 08:51:41+00:00",
+        }
+    ).encode()
+
+    with pytest.raises(pa.ArrowInvalid):
+        _land_published_index(tmp_path, published)
 
 
 def test_land_index_returns_the_creation_time_in_utc(tmp_path: Path) -> None:
     """Test a creation time with another offset is returned as UTC, on the UTC
     date"""
-    published = json.dumps({"index_created": "2026-12-02 01:30:00+05:00"}).encode()
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, content=published)
-    )
+    published = json.dumps(
+        {"datasets": [], "index_created": "2026-12-02 01:30:00+05:00"}
+    ).encode()
 
-    with httpx.Client(transport=transport) as client:
-        index_created = land_index(
-            client, DATASETS_INDEX_URL, UPath(tmp_path / "index.json")
-        )
+    index_created = _land_published_index(tmp_path, published)
 
     assert index_created == datetime(2026, 12, 1, 20, 30, tzinfo=UTC)
     assert index_created.tzinfo == UTC
@@ -395,13 +465,9 @@ def test_land_index_returns_the_creation_time_in_utc(tmp_path: Path) -> None:
 def test_land_index_raises_on_a_creation_time_with_no_zone(tmp_path: Path) -> None:
     """Test an index_created with no time zone raises, since it would otherwise be
     read as local time"""
-    published = json.dumps({"index_created": "2026-12-02 08:51:41"}).encode()
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, content=published)
-    )
+    published = json.dumps(
+        {"datasets": [], "index_created": "2026-12-02 08:51:41"}
+    ).encode()
 
-    with (
-        httpx.Client(transport=transport) as client,
-        pytest.raises(ValueError, match="time zone"),
-    ):
-        land_index(client, DATASETS_INDEX_URL, UPath(tmp_path / "index.json"))
+    with pytest.raises(ValueError, match="time zone"):
+        _land_published_index(tmp_path, published)

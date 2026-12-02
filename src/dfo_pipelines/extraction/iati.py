@@ -145,25 +145,46 @@ def land_tables(
     return landed
 
 
-def land_index(client: httpx.Client, url: str, path: UPath) -> datetime:
-    """Write the Bulk Data Service index at `url` to `path` as published, and return
-    when the index was created
+def land_index(
+    client: httpx.Client, url: str, directory: UPath, *, name: str
+) -> datetime:
+    """Write the Bulk Data Service index at `url` to `<name>.json` in `directory` as
+    published, and its list under `name` to `<name>.parquet`, one row per entry,
+    and return when the index was created
 
     Raises:
         ValueError: If the index's `index_created` carries no time zone.
+        pyarrow.ArrowInvalid: If a field's values have no one type across the list.
     """
     response = client.get(url, timeout=INDEX_TIMEOUT_SECONDS)
     response.raise_for_status()
-    path.write_bytes(response.content)
-    index_created = datetime.fromisoformat(
-        json.loads(response.content)["index_created"]
+    (directory / f"{name}.json").write_bytes(response.content)
+    index = json.loads(response.content)
+    entries = pa.Table.from_pylist(
+        [_with_http_headers_as_text(entry) for entry in index[name]]
     )
+    with (directory / f"{name}.parquet").open("wb") as landed:
+        pq.write_table(entries, landed)
+    index_created = datetime.fromisoformat(index["index_created"])
     if index_created.tzinfo is None:
         raise ValueError(
             f"Bulk Data Service index {url} has no time zone on its index_created: "
             f"{index_created}"
         )
     return index_created.astimezone(UTC)
+
+
+def _with_http_headers_as_text(value: object) -> object:
+    """`value` with each `http_headers` object as JSON text, since its keys vary by
+    server"""
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: json.dumps(item)
+        if key == "http_headers" and isinstance(item, dict)
+        else _with_http_headers_as_text(item)
+        for key, item in value.items()
+    }
 
 
 def _entry_name(table: str) -> str:

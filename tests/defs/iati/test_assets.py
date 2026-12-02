@@ -42,10 +42,6 @@ INDEX_CREATED = {
     DATASETS_INDEX_URL: datetime(2026, 12, 2, 8, 51, 41, tzinfo=UTC),
     REPORTING_ORGS_INDEX_URL: datetime(2026, 12, 2, 9, 5, 0, tzinfo=UTC),
 }
-INDEX_LISTS = {
-    DATASETS_INDEX_URL: "datasets",
-    REPORTING_ORGS_INDEX_URL: "reporting_orgs",
-}
 
 
 def _observe() -> dg.ObserveResult:
@@ -87,9 +83,13 @@ def _land_index(*, empty: str | None = None):
     """A stand-in for `land_index` writing a one-entry list, or none for the index
     at the `empty` URL"""
 
-    def land_index(client, url: str, path: UPath) -> datetime:
+    def land_index(client, url: str, directory: UPath, *, name: str) -> datetime:
         entries = [] if url == empty else ["entry"]
-        path.write_text(json.dumps({INDEX_LISTS[url]: entries}))
+        (directory / f"{name}.json").write_text(json.dumps({name: entries}))
+        pq.write_table(
+            pa.table({"id": pa.array(entries, pa.string())}),
+            directory / f"{name}.parquet",
+        )
         return INDEX_CREATED[url]
 
     return land_index
@@ -155,16 +155,14 @@ def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) ->
     assert sorted(path.name for path in directory.iterdir()) == sorted(
         [
             *(f"{table}.parquet" for table in TABLES),
-            "datasets_index.json",
-            "reporting_orgs_index.json",
+            "datasets.json",
+            "datasets.parquet",
+            "reporting_orgs.json",
+            "reporting_orgs.parquet",
             "metadata.json",
         ]
     )
-    assert check_outcomes(result) == {
-        "files_not_empty": True,
-        "datasets_index_lists_datasets": True,
-        "reporting_orgs_index_lists_organisations": True,
-    }
+    assert check_outcomes(result) == {"files_not_empty": True}
     recorded = read_extraction_metadata(
         UPath(directory),
         release_names=("snapshot", "datasets_index", "reporting_orgs_index"),
@@ -198,25 +196,16 @@ def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) ->
     )
 
 
-@pytest.mark.parametrize(
-    ("url", "check"),
-    [
-        (DATASETS_INDEX_URL, "datasets_index_lists_datasets"),
-        (REPORTING_ORGS_INDEX_URL, "reporting_orgs_index_lists_organisations"),
-    ],
-)
+@pytest.mark.parametrize("url", [DATASETS_INDEX_URL, REPORTING_ORGS_INDEX_URL])
 def test_landing_check_fails_on_an_index_with_no_entries(
-    tmp_path: Path, url: str, check: str
+    tmp_path: Path, url: str
 ) -> None:
-    """Test each index's check fails when its own list is empty and the other
-    passes"""
+    """Test the landing's file check fails when either index lists nothing"""
     result, _ = _materialize(
         tmp_path, land_index=_land_index(empty=url), raise_on_error=False
     )
 
-    outcomes = check_outcomes(result)
-    assert not outcomes[check]
-    assert [name for name, passed in outcomes.items() if not passed] == [check]
+    assert check_outcomes(result) == {"files_not_empty": False}
 
 
 def test_landing_fails_without_retries_when_the_zip_changed(tmp_path: Path) -> None:

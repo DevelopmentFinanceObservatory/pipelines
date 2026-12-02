@@ -18,7 +18,7 @@ The source asset and the landing asset must agree on the version and bypass the 
 
 ### A download stays as published
 
-Rename, cast and fix in the raw table load or in staging, never in the download. DuckDB ignores identifier case, so columns whose names differ only in case, such as a code column and its label, collide on load: aliasing them by name binds both aliases to the same column. Alias them by position.
+A landing holds the published values in a format the warehouse loads, and converting the format is the only change it makes. Rename, cast, drop fields and fix in the raw table load or in staging. DuckDB ignores identifier case, so columns whose names differ only in case, such as a code column and its label, collide on load: aliasing them by name binds both aliases to the same column. Alias them by position.
 
 ### Read the upstream's value, do not rebuild it
 

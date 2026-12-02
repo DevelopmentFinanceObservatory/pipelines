@@ -1,6 +1,5 @@
 """IATI assets."""
 
-import json
 from datetime import datetime
 
 import dagster as dg
@@ -19,9 +18,6 @@ from dfo_pipelines.extraction.iati import (
 )
 from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
-
-DATASETS_INDEX_FILE = "datasets_index.json"
-REPORTING_ORGS_INDEX_FILE = "reporting_orgs_index.json"
 
 # Every six hours, clear of the Tables upload between 22:30 and 00:30 UTC, which
 # a midnight observation would miss by a day
@@ -73,10 +69,10 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
         except TablesZipChangedError as changed:
             raise dg.Failure(str(changed), allow_retries=False) from changed
         datasets_index_created = land_index(
-            client, DATASETS_INDEX_URL, directory / DATASETS_INDEX_FILE
+            client, DATASETS_INDEX_URL, directory, name="datasets"
         )
         reporting_orgs_index_created = land_index(
-            client, REPORTING_ORGS_INDEX_URL, directory / REPORTING_ORGS_INDEX_FILE
+            client, REPORTING_ORGS_INDEX_URL, directory, name="reporting_orgs"
         )
     snapshot_date = datetime.fromisoformat(
         observation.metadata["data_dump_updated_at"]
@@ -107,18 +103,6 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
     )
 
 
-def _lists_datasets(landing_directory: UPath) -> bool:
-    """Whether the landed datasets index lists at least one dataset"""
-    index = json.loads((landing_directory / DATASETS_INDEX_FILE).read_bytes())
-    return bool(index["datasets"])
-
-
-def _lists_reporting_orgs(landing_directory: UPath) -> bool:
-    """Whether the landed reporting orgs index lists at least one organisation"""
-    index = json.loads((landing_directory / REPORTING_ORGS_INDEX_FILE).read_bytes())
-    return bool(index["reporting_orgs"])
-
-
 iati_landing = build_landing_asset(
     group="iati",
     source=iati_source,
@@ -126,14 +110,10 @@ iati_landing = build_landing_asset(
     title="IATI Tables",
     files=[
         *(f"{table}.parquet" for table in TABLES),
-        DATASETS_INDEX_FILE,
-        REPORTING_ORGS_INDEX_FILE,
+        "datasets.parquet",
+        "reporting_orgs.parquet",
     ],
     fetch=fetch_iati,
-    checks={
-        "datasets_index_lists_datasets": _lists_datasets,
-        "reporting_orgs_index_lists_organisations": _lists_reporting_orgs,
-    },
     # Automation only reruns the landing on a new data version
     retry_policy=dg.RetryPolicy(
         max_retries=3, delay=300, backoff=dg.Backoff.EXPONENTIAL
