@@ -20,7 +20,6 @@ from dfo_pipelines.extraction.iati import (
     TABLES,
     TABLES_ZIP_URL,
     LandedSnapshot,
-    TablesZipChangedError,
 )
 from dfo_pipelines.extraction.metadata import read_extraction_metadata
 from tests.helpers import (
@@ -193,22 +192,3 @@ def test_landing_check_fails_on_an_index_with_no_entries(
     )
 
     assert check_outcomes(result) == {"files_not_empty": False}
-
-
-def test_landing_fails_without_retries_when_the_zip_changed(tmp_path: Path) -> None:
-    """Test a zip whose ETag differs from the observed one fails the landing on its
-    first attempt, since a retry would meet the same changed zip"""
-
-    def land_tables(client, *, etag: str, directory: UPath) -> LandedSnapshot:
-        raise TablesZipChangedError("moved")
-
-    result, _ = _materialize(tmp_path, land_tables=land_tables, raise_on_error=False)
-
-    assert not result.success
-    assert [event.event_type for event in result.all_events].count(
-        dg.DagsterEventType.STEP_UP_FOR_RETRY
-    ) == 0
-    [failure] = result.get_step_failure_events()
-    error = failure.step_failure_data.error
-    assert error is not None
-    assert error.cls_name == "Failure"

@@ -9,7 +9,6 @@ from dfo_pipelines.extraction.iati import (
     REPORTING_ORGS_INDEX_URL,
     TABLES,
     TABLES_ZIP_URL,
-    TablesZipChangedError,
     land_index,
     land_tables,
     read_etag,
@@ -41,20 +40,12 @@ def iati_source() -> dg.ObserveResult:
 
 def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
     """Write the tables of the snapshot the observation saw, then the Bulk Data
-    Service indexes, to `directory`
-
-    Raises:
-        dg.Failure: If the zip's ETag differs from the observed one, a snapshot
-            no retry can land.
-    """
+    Service indexes, to `directory`"""
     # Bounds each wait for the server, not a whole download.
     with httpx.Client(follow_redirects=True, timeout=300) as client:
-        try:
-            snapshot = land_tables(
-                client, etag=observation.metadata["etag"], directory=directory
-            )
-        except TablesZipChangedError as changed:
-            raise dg.Failure(str(changed), allow_retries=False) from changed
+        snapshot = land_tables(
+            client, etag=observation.metadata["etag"], directory=directory
+        )
         datasets_index_created = land_index(
             client, DATASETS_INDEX_URL, directory, name="datasets"
         )

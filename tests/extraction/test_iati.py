@@ -17,7 +17,6 @@ from dfo_pipelines.extraction.iati import (
     TABLES,
     TABLES_ZIP_URL,
     LandedSnapshot,
-    TablesZipChangedError,
     land_index,
     land_tables,
     read_etag,
@@ -154,7 +153,7 @@ def test_land_tables_raises_when_the_zip_changed_since_it_was_observed(
 
     with (
         server.client() as client,
-        pytest.raises(TablesZipChangedError, match="snapshot-1"),
+        pytest.raises(httpx.HTTPStatusError, match="412"),
     ):
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 

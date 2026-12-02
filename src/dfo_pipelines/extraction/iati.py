@@ -43,10 +43,6 @@ TABLES = (
 CSV_BLOCK_SIZE = 16 << 20
 
 
-class TablesZipChangedError(Exception):
-    """The IATI Tables zip's ETag differs from the one it was observed at"""
-
-
 @dataclass(frozen=True)
 class LandedSnapshot:
     """An IATI Tables snapshot landed from the zip
@@ -83,7 +79,7 @@ def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> LandedS
     and a quoted empty field is an empty string.
 
     Raises:
-        TablesZipChangedError: If the zip's ETag is not `etag`.
+        httpx.HTTPStatusError: If the zip's ETag is not `etag`, as a 412.
         zipfile.BadZipFile: If the download is not a whole zip, or an entry fails
             its CRC32 check.
     """
@@ -119,16 +115,8 @@ def land_index(
 
 
 def _download_zip(client: httpx.Client, *, etag: str, zip_file: IO[bytes]) -> None:
-    """Stream the zip at `etag` into `zip_file`
-
-    Raises:
-        TablesZipChangedError: If the zip's ETag is not `etag`.
-    """
+    """Stream the zip at `etag` into `zip_file`"""
     with client.stream("GET", TABLES_ZIP_URL, headers={"If-Match": etag}) as response:
-        if response.status_code == httpx.codes.PRECONDITION_FAILED:
-            raise TablesZipChangedError(
-                f"IATI Tables zip is no longer at ETag {etag}: observe it again"
-            )
         response.raise_for_status()
         for chunk in response.iter_bytes():
             zip_file.write(chunk)
