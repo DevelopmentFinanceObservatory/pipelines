@@ -16,14 +16,11 @@ from dfo_pipelines.extraction.iati import (
 from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
 
-# Every six hours, clear of the Tables upload between 22:30 and 00:30 UTC, which
-# a midnight observation would miss by a day
-OBSERVATION_CRON = "0 3,9,15,21 * * *"
-
 
 @dg.observable_source_asset(
     group_name="iati",
-    automation_condition=dg.AutomationCondition.on_cron(OBSERVATION_CRON),
+    # Hourly, so a new zip lands long before Tables replaces it the next day.
+    automation_condition=dg.AutomationCondition.on_cron("@hourly"),
 )
 def iati_source() -> dg.ObserveResult:
     """Observed IATI Tables zip, by its ETag."""

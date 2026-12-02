@@ -3,7 +3,6 @@ from collections.abc import Set
 import dagster as dg
 import pytest
 
-from dfo_pipelines.defs.iati.assets import OBSERVATION_CRON as IATI_OBSERVATION_CRON
 from dfo_pipelines.defs.sensors import automation_sensor_default_status
 from dfo_pipelines.orchestration.automation import (
     EAGER_ON_DEPS_OR_CODE_CHANGE_WHEN_CHECKS_PASS,
@@ -501,7 +500,7 @@ def _first_requested_ticks(
 
 def test_every_source_is_observed_on_its_cron() -> None:
     """Test each observable source requests an observation on a daily cron, except
-    IATI, which has its own cron
+    IATI, which is observed hourly
 
     The sources are written by hand, so this is the one place their cadence is
     pinned.
@@ -519,7 +518,7 @@ def test_every_source_is_observed_on_its_cron() -> None:
     } == {
         source.key.to_user_string(): dg.AutomationCondition.on_cron("@daily")
         for source in sources
-    } | {"iati_source": dg.AutomationCondition.on_cron(IATI_OBSERVATION_CRON)}
+    } | {"iati_source": dg.AutomationCondition.on_cron("@hourly")}
 
 
 def test_automation_sensor_is_the_only_sensor() -> None:

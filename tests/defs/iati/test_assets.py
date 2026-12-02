@@ -10,7 +10,6 @@ import pytest
 from upath import UPath
 
 from dfo_pipelines.defs.iati.assets import (
-    OBSERVATION_CRON,
     iati_landing,
     iati_source,
 )
@@ -110,15 +109,6 @@ def _materialize(
             iati_landing, tmp_path, instance=instance, raise_on_error=raise_on_error
         )
     return result, etags
-
-
-def test_source_is_observed_clear_of_the_tables_upload() -> None:
-    """Test no observation falls in an hour the Tables upload touches, between 22:30
-    and 00:30 UTC"""
-    hours = {int(hour) for hour in OBSERVATION_CRON.split()[1].split(",")}
-
-    assert hours
-    assert not hours & {22, 23, 0}
 
 
 def test_source_observes_the_zips_etag() -> None:
