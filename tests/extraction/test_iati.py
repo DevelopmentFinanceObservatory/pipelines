@@ -102,7 +102,7 @@ def test_read_etag_raises_on_a_zip_with_no_etag() -> None:
         read_etag(client)
 
 
-def test_land_tables_writes_every_table_with_its_entry_and_the_snapshot_times(
+def test_land_tables_writes_every_table_and_returns_the_snapshot_times(
     tmp_path: Path,
 ) -> None:
     """Test each table lands as parquet with its row count, and metadata.csv's times
