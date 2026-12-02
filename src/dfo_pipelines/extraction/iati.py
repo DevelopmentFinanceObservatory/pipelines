@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 from upath import UPath
 
 TABLES_ZIP_URL = "https://data.tables.iatistandard.org/iati_csv.zip"
-DATASETS_INDEX_URL = "https://bulk-data.iatistandard.org/datasets-full"
+DATASETS_INDEX_URL = "https://bulk-data.iatistandard.org/datasets-minimal"
 REPORTING_ORGS_INDEX_URL = "https://bulk-data.iatistandard.org/reporting-orgs"
 
 # The tables landed, by the stem of their CSV in the zip's `iati/` folder.
@@ -111,25 +111,10 @@ def land_index(
     response.raise_for_status()
     (directory / f"{name}.json").write_bytes(response.content)
     index = json.loads(response.content)
-    entries = pa.Table.from_pylist(
-        [_with_http_headers_as_text(entry) for entry in index[name]]
-    )
+    entries = pa.Table.from_pylist(index[name])
     with (directory / f"{name}.parquet").open("wb") as landed:
         pq.write_table(entries, landed)
     return datetime.fromisoformat(index["index_created"]).astimezone(UTC)
-
-
-def _with_http_headers_as_text(value: object) -> object:
-    """`value` with each `http_headers` object as JSON text, since its keys vary by
-    server"""
-    if not isinstance(value, dict):
-        return value
-    return {
-        key: json.dumps(item)
-        if key == "http_headers" and isinstance(item, dict)
-        else _with_http_headers_as_text(item)
-        for key, item in value.items()
-    }
 
 
 def _download_zip(client: httpx.Client, *, etag: str, zip_file: IO[bytes]) -> None:

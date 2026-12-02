@@ -221,26 +221,15 @@ def test_land_index_writes_its_list_as_parquet_in_published_types(
     tmp_path: Path,
 ) -> None:
     """Test the index's list becomes one row per entry, nested objects structs and
-    values in their JSON types, with each `http_headers` object as JSON text"""
+    values in their JSON types"""
     entries = [
         {
             "short_name": "a",
             "last_known_good_dataset": {"content_length": 55060, "hash": None},
-            "most_recent_head_attempt": {
-                "error_occurred": True,
-                "error_details": {
-                    "http_status": 404,
-                    "http_headers": {"Content-Type": "text/html", "Server": "nginx"},
-                },
-            },
         },
         {
             "short_name": "b",
             "last_known_good_dataset": {"content_length": None, "hash": "f00"},
-            "most_recent_head_attempt": {
-                "error_occurred": False,
-                "error_details": {"http_status": None, "http_headers": {}},
-            },
         },
     ]
     published = json.dumps(
@@ -250,26 +239,11 @@ def test_land_index_writes_its_list_as_parquet_in_published_types(
     _land_published_index(tmp_path, published, name="reporting_orgs")
 
     landed = pq.read_table(tmp_path / "reporting_orgs.parquet")
-    details = landed.schema.field("most_recent_head_attempt").type.field(
-        "error_details"
-    )
     assert landed.schema.field("short_name").type == pa.string()
     assert landed.schema.field("last_known_good_dataset").type == pa.struct(
         [("content_length", pa.int64()), ("hash", pa.string())]
     )
-    assert details.type == pa.struct(
-        [("http_status", pa.int64()), ("http_headers", pa.string())]
-    )
-    rows = landed.to_pylist()
-    assert [row["short_name"] for row in rows] == ["a", "b"]
-    assert [row["most_recent_head_attempt"]["error_occurred"] for row in rows] == [
-        True,
-        False,
-    ]
-    assert [
-        json.loads(row["most_recent_head_attempt"]["error_details"]["http_headers"])
-        for row in rows
-    ] == [{"Content-Type": "text/html", "Server": "nginx"}, {}]
+    assert landed.to_pylist() == entries
 
 
 def test_land_index_raises_on_a_field_with_mixed_types(tmp_path: Path) -> None:
