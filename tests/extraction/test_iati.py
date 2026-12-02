@@ -1,10 +1,8 @@
 import io
-import itertools
 import json
 import re
 import zipfile
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,15 +14,14 @@ from upath import UPath
 
 from dfo_pipelines.extraction.iati import (
     DATASETS_INDEX_URL,
-    MAX_STREAM_RESUMES,
     TABLES,
     TABLES_ZIP_URL,
+    LandedSnapshot,
     LandedTable,
-    TablesSnapshot,
     TablesZipChangedError,
     land_index,
     land_tables,
-    read_snapshot,
+    read_etag,
 )
 
 ETAG = '"snapshot-1"'
@@ -49,8 +46,6 @@ def _table_csv(table: str) -> str:
         return METADATA_CSV
     if table == "recipientcountry":
         return RECIPIENTCOUNTRY_CSV
-    # Enough rows that an entry takes many reads, so a reader that requested
-    # per read would show in the request count.
     rows = "".join(f"{row},{table}-{row}\n" for row in range(2000))
     return f"_link,value\n{rows}"
 
@@ -66,57 +61,28 @@ def _zip_bytes(compression: int = zipfile.ZIP_DEFLATED) -> bytes:
 
 @dataclass
 class TablesServer:
-    """Serves a zip as Apache does, with HEAD giving the ETag and size, a GET with a
-    matching If-Range getting 206 with the range, and any other GET 200 with the
-    whole zip
+    """Serves a zip at an ETag, answering a GET whose If-Match differs with 412
 
     Attributes:
         body: The zip served.
-        etag: The ETag GETs are served at and the first HEAD returns.
-        later_etag: The ETag HEADs after the first return, if it differs.
-        drops: GET streams to drop before ending, each after `drop_after` bytes.
-        drop_after: Bytes a dropped stream delivers first.
-        gets: GETs served.
-        heads: HEADs served.
-        encodings: The Accept-Encoding of each GET.
+        etag: The ETag the zip is served at.
+        ignores_if_match: Whether a GET gets the zip whatever its If-Match.
+        truncate_to: Bytes of the zip a GET delivers, if not all of them.
     """
 
     body: bytes
     etag: str = ETAG
-    later_etag: str | None = None
-    drops: int = 0
-    drop_after: int = 0
-    gets: int = field(default=0, init=False)
-    heads: int = field(default=0, init=False)
-    encodings: list[str | None] = field(default_factory=list, init=False)
+    ignores_if_match: bool = False
+    truncate_to: int | None = None
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if request.method == "HEAD":
-            self.heads += 1
-            etag = self.etag if self.heads == 1 else self.later_etag or self.etag
-            return httpx.Response(
-                200, headers={"ETag": etag, "Content-Length": str(len(self.body))}
-            )
-        self.gets += 1
-        self.encodings.append(request.headers.get("accept-encoding"))
-        if request.headers.get("if-range") != self.etag:
-            return httpx.Response(200, headers={"ETag": self.etag}, content=self.body)
-        matched = re.fullmatch(r"bytes=(\d+)-", request.headers["range"])
-        assert matched is not None
-        start = int(matched[1])
-        content_range = f"bytes {start}-{len(self.body) - 1}/{len(self.body)}"
+            return httpx.Response(200, headers={"ETag": self.etag})
+        if not self.ignores_if_match and request.headers["if-match"] != self.etag:
+            return httpx.Response(412)
         return httpx.Response(
-            206,
-            headers={"ETag": self.etag, "Content-Range": content_range},
-            content=self._stream(self.body[start:]),
+            200, headers={"ETag": self.etag}, content=self.body[: self.truncate_to]
         )
-
-    def _stream(self, data: bytes) -> Iterator[bytes]:
-        if self.drops > 0:
-            self.drops -= 1
-            yield data[: self.drop_after]
-            raise httpx.ReadError("connection reset")
-        yield data
 
     def client(self) -> httpx.Client:
         return httpx.Client(transport=httpx.MockTransport(self.handle))
@@ -126,55 +92,47 @@ def _landed_table(directory: Path, table: str) -> pa.Table:
     return pq.read_table(directory / f"{table}.parquet")
 
 
-@pytest.fixture(autouse=True)
-def resume_delays(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """The waits before each stream reopen, recorded in place of sleeping"""
-    delays: list[float] = []
-    monkeypatch.setattr("dfo_pipelines.extraction.iati.sleep", delays.append)
-    return delays
+def test_read_etag_reads_the_zips_etag() -> None:
+    """Test the ETag is the one the zip's HEAD returns"""
+    with TablesServer(_zip_bytes()).client() as client:
+        assert read_etag(client) == ETAG
 
 
-def test_read_snapshot_reads_the_etag_and_dump_times() -> None:
-    """Test the snapshot carries the zip's ETag and metadata.csv's times, as UTC"""
-    server = TablesServer(_zip_bytes())
+def test_read_etag_raises_on_a_zip_with_no_etag() -> None:
+    """Test a HEAD with no ETag raises an error naming the zip"""
+    transport = httpx.MockTransport(lambda request: httpx.Response(200))
 
-    with server.client() as client:
-        snapshot = read_snapshot(client)
-
-    assert snapshot == TablesSnapshot(
-        etag=ETAG,
-        data_dump_updated_at=datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC),
-        iati_tables_updated_at=datetime(2026, 12, 1, 22, 36, 43, tzinfo=UTC),
-    )
+    with (
+        httpx.Client(transport=transport) as client,
+        pytest.raises(ValueError, match=re.escape(TABLES_ZIP_URL)),
+    ):
+        read_etag(client)
 
 
-def test_read_snapshot_raises_on_a_truncated_zip() -> None:
-    """Test a zip cut short of its central directory raises"""
-    server = TablesServer(_zip_bytes()[:-100])
-
-    with server.client() as client, pytest.raises(zipfile.BadZipFile):
-        read_snapshot(client)
-
-
-def test_land_tables_writes_every_table_with_its_entry(tmp_path: Path) -> None:
+def test_land_tables_writes_every_table_with_its_entry_and_the_snapshot_times(
+    tmp_path: Path,
+) -> None:
     """Test each table lands as parquet with its row count, and is returned with its
-    zip entry's CRC32 and sizes"""
+    zip entry's CRC32 and sizes and metadata.csv's times, as UTC"""
     body = _zip_bytes()
-    server = TablesServer(body)
 
-    with server.client() as client:
-        landed = land_tables(client, etag=ETAG, directory=UPath(tmp_path))
+    with TablesServer(body).client() as client:
+        snapshot = land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
     entries = zipfile.ZipFile(io.BytesIO(body))
-    assert landed == [
-        LandedTable(
-            table=table,
-            crc32=entries.getinfo(f"iati/{table}.csv").CRC,
-            compressed_size=entries.getinfo(f"iati/{table}.csv").compress_size,
-            size=entries.getinfo(f"iati/{table}.csv").file_size,
-        )
-        for table in TABLES
-    ]
+    assert snapshot == LandedSnapshot(
+        data_dump_updated_at=datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC),
+        iati_tables_updated_at=datetime(2026, 12, 1, 22, 36, 43, tzinfo=UTC),
+        tables=[
+            LandedTable(
+                table=table,
+                crc32=entries.getinfo(f"iati/{table}.csv").CRC,
+                compressed_size=entries.getinfo(f"iati/{table}.csv").compress_size,
+                size=entries.getinfo(f"iati/{table}.csv").file_size,
+            )
+            for table in TABLES
+        ],
+    )
     assert sorted(path.name for path in tmp_path.iterdir()) == sorted(
         f"{table}.parquet" for table in TABLES
     )
@@ -192,9 +150,8 @@ def test_land_tables_keeps_values_as_strings_as_published(
     kept, and NA, NULL and nan stay strings"""
     # Blocks small enough that one splits at the quoted newline.
     monkeypatch.setattr("dfo_pipelines.extraction.iati.CSV_BLOCK_SIZE", 48)
-    server = TablesServer(_zip_bytes())
 
-    with server.client() as client:
+    with TablesServer(_zip_bytes()).client() as client:
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
     landed = _landed_table(tmp_path, "recipientcountry")
@@ -208,11 +165,15 @@ def test_land_tables_keeps_values_as_strings_as_published(
     ]
 
 
+@pytest.mark.parametrize("ignores_if_match", [False, True])
 def test_land_tables_raises_when_the_zip_changed_since_it_was_observed(
-    tmp_path: Path,
+    tmp_path: Path, ignores_if_match: bool
 ) -> None:
-    """Test a zip whose ETag differs from the observed one raises"""
-    server = TablesServer(_zip_bytes(), etag='"snapshot-2"')
+    """Test a zip at another ETag raises, whether the server refuses the If-Match or
+    ignores it"""
+    server = TablesServer(
+        _zip_bytes(), etag='"snapshot-2"', ignores_if_match=ignores_if_match
+    )
 
     with (
         server.client() as client,
@@ -221,16 +182,12 @@ def test_land_tables_raises_when_the_zip_changed_since_it_was_observed(
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
 
-def test_land_tables_raises_when_the_zip_moves_after_the_last_table(
-    tmp_path: Path,
-) -> None:
-    """Test a zip that moves once every table is read fails the final ETag check"""
-    server = TablesServer(_zip_bytes(), later_etag='"snapshot-2"')
+def test_land_tables_raises_on_a_truncated_download(tmp_path: Path) -> None:
+    """Test a download cut short raises as a bad zip, which a retry can land"""
+    body = _zip_bytes()
+    server = TablesServer(body, truncate_to=len(body) - 100)
 
-    with (
-        server.client() as client,
-        pytest.raises(TablesZipChangedError, match="snapshot-2"),
-    ):
+    with server.client() as client, pytest.raises(zipfile.BadZipFile):
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
 
@@ -240,65 +197,12 @@ def test_land_tables_raises_on_a_crc_mismatch(tmp_path: Path) -> None:
     # Change one byte of a stored value, leaving the CSV well formed.
     at = body.index(b"activity-1999")
     corrupted = body[:at] + b"b" + body[at + 1 :]
-    server = TablesServer(corrupted)
-
-    with server.client() as client, pytest.raises(zipfile.BadZipFile, match="CRC"):
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
-
-
-def test_land_tables_resumes_a_dropped_stream(tmp_path: Path) -> None:
-    """Test dropped streams, more in all than the bound but each after some bytes,
-    resume where they broke and land the same rows"""
-    body = _zip_bytes()
-    for name in ("whole", "resumed"):
-        (tmp_path / name).mkdir()
-    with TablesServer(body).client() as client:
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path / "whole"))
-    server = TablesServer(body, drops=MAX_STREAM_RESUMES + 3, drop_after=10)
-
-    with server.client() as client:
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path / "resumed"))
-
-    assert server.drops == 0
-    for table in TABLES:
-        assert _landed_table(tmp_path / "resumed", table) == _landed_table(
-            tmp_path / "whole", table
-        ), table
-
-
-def test_land_tables_gives_up_on_a_stream_that_keeps_dropping(
-    tmp_path: Path, resume_delays: list[float]
-) -> None:
-    """Test a stream that drops with no bytes, more times in a row than the bound,
-    raises from the last drop, after doubling waits between reopens"""
-    server = TablesServer(_zip_bytes(), drops=MAX_STREAM_RESUMES + 1)
 
     with (
-        server.client() as client,
-        pytest.raises(httpx.ReadError, match="dropped") as raised,
+        TablesServer(corrupted).client() as client,
+        pytest.raises(zipfile.BadZipFile, match="CRC"),
     ):
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
-
-    assert TABLES_ZIP_URL in str(raised.value)
-    assert ETAG in str(raised.value)
-    assert isinstance(raised.value.__cause__, httpx.ReadError)
-    assert str(raised.value.__cause__) == "connection reset"
-    assert len(resume_delays) == MAX_STREAM_RESUMES
-    assert all(
-        later == 2 * earlier for earlier, later in itertools.pairwise(resume_delays)
-    )
-    assert resume_delays[0] > 0
-
-
-def test_land_tables_requests_ranges_unencoded(tmp_path: Path) -> None:
-    """Test every ranged GET asks for the zip's own bytes, so its offsets hold"""
-    server = TablesServer(_zip_bytes())
-
-    with server.client() as client:
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
-
-    assert server.encodings
-    assert set(server.encodings) == {"identity"}
 
 
 def test_land_tables_raises_on_an_entry_with_no_header(tmp_path: Path) -> None:
@@ -309,46 +213,12 @@ def test_land_tables_raises_on_an_entry_with_no_header(tmp_path: Path) -> None:
             archive.writestr(
                 f"iati/{table}.csv", "" if table == "activity" else _table_csv(table)
             )
-    server = TablesServer(buffer.getvalue())
 
     with (
-        server.client() as client,
+        TablesServer(buffer.getvalue()).client() as client,
         pytest.raises(ValueError, match=re.escape("iati/activity.csv")),
     ):
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
-
-
-def test_read_snapshot_raises_on_a_zip_with_no_size() -> None:
-    """Test a HEAD with no Content-Length raises an error naming the zip"""
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, headers={"ETag": ETAG})
-    )
-
-    with (
-        httpx.Client(transport=transport) as client,
-        pytest.raises(ValueError, match=re.escape(TABLES_ZIP_URL)),
-    ):
-        read_snapshot(client)
-
-
-def test_land_tables_reads_each_entry_in_one_stream(tmp_path: Path) -> None:
-    """Test landing makes no more GETs than reading the snapshot makes to open the
-    zip's directory, plus two per table, one for its header and one for its rows
-
-    Fewer when an entry is read to its end before the next starts, in one stream.
-    """
-    body = _zip_bytes()
-    snapshot_server = TablesServer(body)
-    with snapshot_server.client() as client:
-        read_snapshot(client)
-    # Reading the snapshot opens the directory and then the metadata entry.
-    directory_gets = snapshot_server.gets - 1
-    server = TablesServer(body)
-
-    with server.client() as client:
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
-
-    assert server.gets <= directory_gets + 2 * len(TABLES)
 
 
 def _land_published_index(

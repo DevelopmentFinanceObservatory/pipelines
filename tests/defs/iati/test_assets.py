@@ -19,8 +19,8 @@ from dfo_pipelines.extraction.iati import (
     REPORTING_ORGS_INDEX_URL,
     TABLES,
     TABLES_ZIP_URL,
+    LandedSnapshot,
     LandedTable,
-    TablesSnapshot,
     TablesZipChangedError,
 )
 from dfo_pipelines.extraction.metadata import read_extraction_metadata
@@ -33,11 +33,6 @@ from tests.helpers import (
 )
 
 ETAG = '"zip-etag"'
-SNAPSHOT = TablesSnapshot(
-    etag=ETAG,
-    data_dump_updated_at=datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC),
-    iati_tables_updated_at=datetime(2026, 12, 1, 22, 36, 43, tzinfo=UTC),
-)
 INDEX_CREATED = {
     DATASETS_INDEX_URL: datetime(2026, 12, 2, 8, 51, 41, tzinfo=UTC),
     REPORTING_ORGS_INDEX_URL: datetime(2026, 12, 2, 9, 5, 0, tzinfo=UTC),
@@ -47,7 +42,7 @@ INDEX_CREATED = {
 def _observe() -> dg.ObserveResult:
     observe = iati_source.observe_fn
     assert observe is not None
-    with patch("dfo_pipelines.defs.iati.assets.read_snapshot", return_value=SNAPSHOT):
+    with patch("dfo_pipelines.defs.iati.assets.read_etag", return_value=ETAG):
         result = observe()
     assert isinstance(result, dg.ObserveResult)
     return result
@@ -70,13 +65,17 @@ def _record_observation(instance: dg.DagsterInstance) -> None:
     )
 
 
-def _land_tables(client, *, etag: str, directory: UPath) -> list[LandedTable]:
+def _land_tables(client, *, etag: str, directory: UPath) -> LandedSnapshot:
     for table in TABLES:
         pq.write_table(pa.table({"id": ["a"]}), directory / f"{table}.parquet")
-    return [
-        LandedTable(table=table, crc32=index, compressed_size=10, size=20)
-        for index, table in enumerate(TABLES)
-    ]
+    return LandedSnapshot(
+        data_dump_updated_at=datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC),
+        iati_tables_updated_at=datetime(2026, 12, 1, 22, 36, 43, tzinfo=UTC),
+        tables=[
+            LandedTable(table=table, crc32=index, compressed_size=10, size=20)
+            for index, table in enumerate(TABLES)
+        ],
+    )
 
 
 def _land_index(*, empty: str | None = None):
@@ -107,7 +106,7 @@ def _materialize(
     _record_observation(instance)
     etags: list[str] = []
 
-    def record_etag(client, *, etag: str, directory: UPath) -> list[LandedTable]:
+    def record_etag(client, *, etag: str, directory: UPath) -> LandedSnapshot:
         etags.append(etag)
         return land_tables(client, etag=etag, directory=directory)
 
@@ -130,23 +129,22 @@ def test_source_is_observed_clear_of_the_tables_upload() -> None:
     assert not hours & {22, 23, 0}
 
 
-def test_source_observes_the_snapshot_date_and_etag() -> None:
-    """Test the source versions the data by the dump date and ETag, and records
-    both with the zip's URL and the Tables upload time"""
+def test_source_observes_the_zips_etag() -> None:
+    """Test the source versions the data by the zip's ETag, and records it with the
+    zip's URL"""
     result = _observe()
 
-    assert result.data_version == dg.DataVersion(f"2026-12-01T15:29:13+00:00;{ETAG}")
+    assert result.data_version == dg.DataVersion(ETAG)
     assert result.metadata == {
         "dagster/uri": dg.MetadataValue.text(TABLES_ZIP_URL),
         "etag": dg.MetadataValue.text(ETAG),
-        "data_dump_updated_at": dg.MetadataValue.text("2026-12-01T15:29:13+00:00"),
-        "iati_tables_updated_at": dg.MetadataValue.text("2026-12-01T22:36:43+00:00"),
     }
 
 
 def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) -> None:
     """Test the landing pins the tables to the observed ETag, writes every declared
-    file, and records the three release dates and the snapshot in its metadata"""
+    file, and records the three release dates and the landed snapshot in its
+    metadata"""
     result, etags = _materialize(tmp_path)
 
     directory = landed_directory(result)
@@ -212,7 +210,7 @@ def test_landing_fails_without_retries_when_the_zip_changed(tmp_path: Path) -> N
     """Test a zip whose ETag differs from the observed one fails the landing on its
     first attempt, since a retry would meet the same changed zip"""
 
-    def land_tables(client, *, etag: str, directory: UPath) -> list[LandedTable]:
+    def land_tables(client, *, etag: str, directory: UPath) -> LandedSnapshot:
         raise TablesZipChangedError("moved")
 
     result, _ = _materialize(tmp_path, land_tables=land_tables, raise_on_error=False)
