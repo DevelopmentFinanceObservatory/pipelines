@@ -32,25 +32,25 @@ sources:
             data_type: integer
             description: DAC code of the provider whose core contributions are attributed
           - name: recipient_code
-            data_type: integer
+            data_type: bigint
             description: >
               DAC code of the recipient the spending reached. Null when
               allocation_status is unallocated, or for a fixed_purpose proxy row
               (a fixed purpose code carries no recipient of its own); staging maps
               the null to DAC code 9998, "Bilateral, unallocated/unspecified".
           - name: channel_code
-            data_type: integer
+            data_type: bigint
             description: >
               DAC code of the multilateral channel the spending passed through,
               dropped by int_imputed_multilateral_sectors_aggregated.
           - name: purpose_code
-            data_type: integer
+            data_type: bigint
             description: >
               DAC sector/purpose code the spending was imputed against. Null when
               allocation_status is unallocated; staging maps the null to CRS
               purpose code 998, "Unallocated/unspecified".
           - name: year
-            data_type: integer
+            data_type: smallint
             description: Year the contribution was made
           - name: value
             data_type: double
@@ -72,7 +72,7 @@ sources:
                   arguments:
                     values: [imputed, stale_share, proxy, unallocated]
           - name: share_channel_code
-            data_type: integer
+            data_type: bigint
             description: >
               DAC code of the channel whose shares produced this row: the row's own
               channel_code for imputed/stale_share rows, the proxy channel for a

@@ -102,4 +102,4 @@ Every property column the observation CSV carries must appear in the `property_t
 
 ### The ontology compiler never runs in CI
 
-`scripts/load_ci_fixtures.sql` builds `dfo_ontology.raw_code_mapping` from a committed CSV, not from a compile. A pinned ontology revision that can no longer compile is therefore invisible in CI: every pipeline keeps resolving against the committed snapshot, and nothing fails until someone refreshes the ontology.
+CI builds every source table empty, `dfo_ontology.raw_code_mapping` included, and unit tests supply their own ontology rows. A pinned ontology revision that can no longer compile is therefore invisible in CI, and nothing fails until someone refreshes the ontology.

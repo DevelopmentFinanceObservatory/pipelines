@@ -109,6 +109,11 @@ models:
           dagster:
             group: world_bank_ids
 
+data_tests:
+  dfo_pipelines:
+    # CI builds on empty sources at warn, so a test fails CI only if its SQL errors.
+    +severity: "{{ var('data_test_severity', 'error') }}"
+
 seeds:
   dfo_pipelines:
     +full_refresh: true

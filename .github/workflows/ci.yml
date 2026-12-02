@@ -115,8 +115,8 @@ jobs:
         with:
           files: ./coverage.xml
 
-  # The row-count test materializes every dbt model through Dagster, running
-  # their data, source and singular tests.
+  # Builds every dbt model on empty source tables, then materializes every dbt
+  # model through Dagster in the row-count test.
   dbt-build:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
@@ -159,15 +159,23 @@ jobs:
           --select "path:tests/test_*"
           --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
 
-      # Unit tests read their inputs' columns, so the models are built first with no rows.
-      - name: Run dbt unit tests
+      # Seeds load in full even under --empty, so their tests run at error on real rows.
+      - name: Build dbt seeds
+        env:
+          DUCKDB_PATH: /tmp/ci.duckdb
+        run: >-
+          uv run dbt build --project-dir dbt/ --profiles-dir dbt/
+          --select resource_type:seed --indirect-selection cautious
+
+      # Source tables take their columns and types from sources.yml. With no rows,
+      # data tests run at warn and fail only on SQL that errors; unit tests bring their own rows.
+      - name: Build dbt models on empty sources
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: |
-          uv run python -c "import duckdb, os, pathlib; duckdb.connect(os.environ['DUCKDB_PATH']).execute(pathlib.Path('scripts/load_ci_fixtures.sql').read_text())"
-          uv run dbt build --project-dir dbt/ --profiles-dir dbt/ --empty --resource-type seed --resource-type model
-          uv run dbt test --project-dir dbt/ --profiles-dir dbt/ --select "test_type:unit" \
-            --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
+          uv run dbt run-operation create_empty_sources --project-dir dbt/ --profiles-dir dbt/
+          uv run dbt build --project-dir dbt/ --profiles-dir dbt/ --empty \
+            --exclude resource_type:seed --vars '{data_test_severity: warn}'
 
       - name: Run the row-count test
         run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term tests/defs/dbt_ingest/test_defs.py

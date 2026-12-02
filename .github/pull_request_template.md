@@ -16,6 +16,13 @@ Closes #
 
 -
 
+## Release from `dev` to `main`
+
+<!-- Only for a release from `dev` to `main`; delete otherwise -->
+
+- Pipelines this release changes, each with the dev run that built it on the release's commit:
+- [ ] Every blocking check passed in those runs
+
 ## Checklist
 
 - [ ] Addresses one issue, linked above
