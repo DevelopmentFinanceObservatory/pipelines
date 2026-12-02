@@ -115,8 +115,7 @@ jobs:
         with:
           files: ./coverage.xml
 
-  # The row-count test materializes every dbt model through Dagster, running
-  # their data, source and singular tests.
+  # Builds the dbt models, then materializes them through Dagster in the row-count test.
   dbt-build:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
@@ -150,7 +149,7 @@ jobs:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: uv run dg check defs
 
-      # Dagster's dbt build skips these, since it runs only tests attached to its assets.
+      # The empty build runs no data tests, and these read no model.
       - name: Run dbt macro tests
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
@@ -159,15 +158,23 @@ jobs:
           --select "path:tests/test_*"
           --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
 
-      # Unit tests read their inputs' columns, so the models are built first with no rows.
-      - name: Run dbt unit tests
+      # Models fed only by seeds build on real rows, so their tests and the seeds' run at error.
+      - name: Build dbt seeds and the models fed only by seeds
+        env:
+          DUCKDB_PATH: /tmp/ci.duckdb
+        run: >-
+          uv run dbt build --project-dir dbt/ --profiles-dir dbt/
+          --select "resource_type:seed+" --exclude "source:*+"
+
+      # Source tables take their columns and types from sources.yml. Unit tests bring their own
+      # rows, and data tests run on real rows in dev.
+      - name: Build dbt models on empty sources
         env:
           DUCKDB_PATH: /tmp/ci.duckdb
         run: |
-          uv run python -c "import duckdb, os, pathlib; duckdb.connect(os.environ['DUCKDB_PATH']).execute(pathlib.Path('scripts/load_ci_fixtures.sql').read_text())"
-          uv run dbt build --project-dir dbt/ --profiles-dir dbt/ --empty --resource-type seed --resource-type model
-          uv run dbt test --project-dir dbt/ --profiles-dir dbt/ --select "test_type:unit" \
-            --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
+          uv run dbt run-operation create_empty_sources --project-dir dbt/ --profiles-dir dbt/
+          uv run dbt build --project-dir dbt/ --profiles-dir dbt/ --empty \
+            --exclude resource_type:test
 
       - name: Run the row-count test
         run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term tests/defs/dbt_ingest/test_defs.py

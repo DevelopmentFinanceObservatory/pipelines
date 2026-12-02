@@ -56,6 +56,14 @@ sources:
           - name: Series Name
             data_type: varchar
             description: Name of the indicator
+          - name: "2023"
+            data_type: varchar
+            description: >
+              Value for 2023. The table has one such column per year, and only the
+              years the unit tests read are declared.
+          - name: "2024"
+            data_type: varchar
+            description: Value for 2024
       - name: raw_landing_metadata
         description: When the data in raw_ids was downloaded and released
         config:

@@ -75,6 +75,8 @@ uv run pytest
 uv run dg check defs
 ```
 
+CI builds the dbt models on empty source tables, so it checks only that the SQL runs. Before a release from `dev` to `main`, run every pipeline the release changes with `DFO_ENVIRONMENT=dev`, on the commit being released, and check that every blocking check passes.
+
 ### Code quality
 
 ```bash
