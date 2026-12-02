@@ -1,4 +1,4 @@
-## Unreleased Full precision for ratios and averages
+## 2026-12-02 Full precision for ratios and averages
 
 ### Fixed
 
