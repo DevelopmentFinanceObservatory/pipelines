@@ -19,7 +19,6 @@ from dfo_pipelines.extraction.iati import (
     REPORTING_ORGS_INDEX_URL,
     TABLES,
     TABLES_ZIP_URL,
-    LandedSnapshot,
 )
 from dfo_pipelines.extraction.metadata import read_extraction_metadata
 from tests.helpers import (
@@ -63,13 +62,10 @@ def _record_observation(instance: dg.DagsterInstance) -> None:
     )
 
 
-def _land_tables(client, *, etag: str, directory: UPath) -> LandedSnapshot:
+def _land_tables(client, *, etag: str, directory: UPath) -> datetime:
     for table in TABLES:
         pq.write_table(pa.table({"id": ["a"]}), directory / f"{table}.parquet")
-    return LandedSnapshot(
-        data_dump_updated_at=datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC),
-        iati_tables_updated_at=datetime(2026, 12, 1, 22, 36, 43, tzinfo=UTC),
-    )
+    return datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC)
 
 
 def _land_index(*, empty: str | None = None):
@@ -100,7 +96,7 @@ def _materialize(
     _record_observation(instance)
     etags: list[str] = []
 
-    def record_etag(client, *, etag: str, directory: UPath) -> LandedSnapshot:
+    def record_etag(client, *, etag: str, directory: UPath) -> datetime:
         etags.append(etag)
         return land_tables(client, etag=etag, directory=directory)
 
@@ -170,9 +166,6 @@ def test_landing_lands_the_observed_snapshot_and_both_indexes(tmp_path: Path) ->
     assert metadata["etag"] == dg.TextMetadataValue(ETAG)
     assert metadata["data_dump_updated_at"] == dg.TextMetadataValue(
         "2026-12-01T15:29:13+00:00"
-    )
-    assert metadata["iati_tables_updated_at"] == dg.TextMetadataValue(
-        "2026-12-01T22:36:43+00:00"
     )
     assert metadata["datasets_index_created"] == dg.TextMetadataValue(
         "2026-12-02T08:51:41+00:00"

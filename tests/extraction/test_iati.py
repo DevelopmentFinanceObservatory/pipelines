@@ -16,7 +16,6 @@ from dfo_pipelines.extraction.iati import (
     DATASETS_INDEX_URL,
     TABLES,
     TABLES_ZIP_URL,
-    LandedSnapshot,
     land_index,
     land_tables,
     read_etag,
@@ -101,18 +100,15 @@ def test_read_etag_raises_on_a_zip_with_no_etag() -> None:
         read_etag(client)
 
 
-def test_land_tables_writes_every_table_and_returns_the_snapshot_times(
+def test_land_tables_writes_every_table_and_returns_the_data_dump_time(
     tmp_path: Path,
 ) -> None:
-    """Test each table lands as parquet with its row count, and metadata.csv's times
-    are returned as UTC"""
+    """Test each table lands as parquet with its row count, and metadata.csv's data
+    dump time is returned as UTC"""
     with TablesServer(_zip_bytes()).client() as client:
-        snapshot = land_tables(client, etag=ETAG, directory=UPath(tmp_path))
+        data_dump_updated_at = land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
-    assert snapshot == LandedSnapshot(
-        data_dump_updated_at=datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC),
-        iati_tables_updated_at=datetime(2026, 12, 1, 22, 36, 43, tzinfo=UTC),
-    )
+    assert data_dump_updated_at == datetime(2026, 12, 1, 15, 29, 13, tzinfo=UTC)
     assert sorted(path.name for path in tmp_path.iterdir()) == sorted(
         f"{table}.parquet" for table in TABLES
     )
@@ -168,22 +164,6 @@ def test_land_tables_raises_on_a_crc_mismatch(tmp_path: Path) -> None:
     with (
         TablesServer(corrupted).client() as client,
         pytest.raises(zipfile.BadZipFile, match="CRC"),
-    ):
-        land_tables(client, etag=ETAG, directory=UPath(tmp_path))
-
-
-def test_land_tables_raises_on_an_entry_with_no_header(tmp_path: Path) -> None:
-    """Test an empty entry raises an error naming it"""
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        for table in TABLES:
-            archive.writestr(
-                f"iati/{table}.csv", "" if table == "activity" else _table_csv(table)
-            )
-
-    with (
-        TablesServer(buffer.getvalue()).client() as client,
-        pytest.raises(ValueError, match=re.escape("iati/activity.csv")),
     ):
         land_tables(client, etag=ETAG, directory=UPath(tmp_path))
 

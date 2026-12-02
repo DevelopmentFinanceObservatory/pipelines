@@ -43,7 +43,7 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
     Service indexes, to `directory`"""
     # Bounds each wait for the server, not a whole download.
     with httpx.Client(follow_redirects=True, timeout=300) as client:
-        snapshot = land_tables(
+        data_dump_updated_at = land_tables(
             client, etag=observation.metadata["etag"], directory=directory
         )
         datasets_index_created = land_index(
@@ -54,14 +54,13 @@ def fetch_iati(directory: UPath, observation: Observation) -> FetchedRelease:
         )
     return FetchedRelease(
         release_dates={
-            "snapshot": snapshot.data_dump_updated_at.date(),
+            "snapshot": data_dump_updated_at.date(),
             "datasets_index": datasets_index_created.date(),
             "reporting_orgs_index": reporting_orgs_index_created.date(),
         },
         metadata={
             "etag": observation.metadata["etag"],
-            "data_dump_updated_at": snapshot.data_dump_updated_at.isoformat(),
-            "iati_tables_updated_at": snapshot.iati_tables_updated_at.isoformat(),
+            "data_dump_updated_at": data_dump_updated_at.isoformat(),
             "datasets_index_created": datasets_index_created.isoformat(),
             "reporting_orgs_index_created": reporting_orgs_index_created.isoformat(),
         },

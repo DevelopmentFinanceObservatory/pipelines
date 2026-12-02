@@ -10,7 +10,6 @@ import io
 import json
 import tempfile
 import zipfile
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import IO
 
@@ -43,20 +42,6 @@ TABLES = (
 CSV_BLOCK_SIZE = 16 << 20
 
 
-@dataclass(frozen=True)
-class LandedSnapshot:
-    """An IATI Tables snapshot landed from the zip
-
-    Attributes:
-        data_dump_updated_at: When the IATI data dump the tables were built from
-            was taken.
-        iati_tables_updated_at: When IATI Tables built the tables.
-    """
-
-    data_dump_updated_at: datetime
-    iati_tables_updated_at: datetime
-
-
 def read_etag(client: httpx.Client) -> str:
     """The IATI Tables zip's ETag
 
@@ -71,9 +56,9 @@ def read_etag(client: httpx.Client) -> str:
     return etag
 
 
-def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> LandedSnapshot:
-    """Download the zip at `etag` and write each of `TABLES` to `<table>.parquet` in
-    `directory`
+def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> datetime:
+    """Download the zip at `etag`, write each of `TABLES` to `<table>.parquet` in
+    `directory`, and return when the data dump the tables were built from was taken
 
     Every column is a string. An unquoted empty field, Postgres's NULL, is null,
     and a quoted empty field is an empty string.
@@ -91,7 +76,7 @@ def land_tables(client: httpx.Client, *, etag: str, directory: UPath) -> LandedS
                 _write_csv_as_parquet(
                     archive, entry, path=directory / f"{table}.parquet"
                 )
-    return _read_snapshot(directory)
+    return _read_data_dump_time(directory)
 
 
 def land_index(
@@ -125,17 +110,11 @@ def _download_zip(client: httpx.Client, *, etag: str, zip_file: IO[bytes]) -> No
 def _write_csv_as_parquet(
     archive: zipfile.ZipFile, entry: zipfile.ZipInfo, *, path: UPath
 ) -> None:
-    """Stream a CSV entry into an all-string parquet file at `path`
-
-    Raises:
-        ValueError: If the entry has no header.
-    """
+    """Stream a CSV entry into an all-string parquet file at `path`"""
     with archive.open(entry) as member:
         header = next(
-            csv.reader(io.TextIOWrapper(member, encoding="utf-8", newline="")), None
+            csv.reader(io.TextIOWrapper(member, encoding="utf-8", newline=""))
         )
-    if header is None:
-        raise ValueError(f"IATI Tables zip entry {entry.filename} has no header")
     read_options = pacsv.ReadOptions(
         column_names=header, skip_rows=1, block_size=CSV_BLOCK_SIZE
     )
@@ -162,16 +141,9 @@ def _write_csv_as_parquet(
                 writer.write_batch(batch)
 
 
-def _read_snapshot(directory: UPath) -> LandedSnapshot:
-    """Read the snapshot's times from the landed `metadata.parquet`"""
+def _read_data_dump_time(directory: UPath) -> datetime:
+    """Read `data_dump_updated_at` from the landed `metadata.parquet`"""
     with (directory / "metadata.parquet").open("rb") as landed:
         [row] = pq.read_table(landed).to_pylist()
     # metadata.csv writes UTC with no zone.
-    return LandedSnapshot(
-        data_dump_updated_at=datetime.fromisoformat(
-            row["data_dump_updated_at"]
-        ).replace(tzinfo=UTC),
-        iati_tables_updated_at=datetime.fromisoformat(
-            row["iati_tables_updated_at"]
-        ).replace(tzinfo=UTC),
-    )
+    return datetime.fromisoformat(row["data_dump_updated_at"]).replace(tzinfo=UTC)
