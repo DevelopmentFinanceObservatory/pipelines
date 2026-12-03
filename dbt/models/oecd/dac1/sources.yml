@@ -47,7 +47,7 @@ sources:
           - name: Value
             data_type: double
             description: Amount in millions of the amount type's currency
-      - name: raw_landing_metadata
+      - name: raw_dac1_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
           table.

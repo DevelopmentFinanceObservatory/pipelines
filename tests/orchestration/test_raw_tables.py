@@ -74,8 +74,16 @@ TABLES = [
 ]
 
 
+@dg.asset(name="example_release_landing")
+def example_landing() -> str:
+    """A landing named apart from its group, as when a group has several"""
+    return ""
+
+
 def build_example() -> dg.AssetsDefinition:
     return build_raw_table_assets(
+        landing=example_landing,
+        dataset="release",
         group="example",
         title="Example",
         tables=TABLES,
@@ -151,7 +159,7 @@ def test_build_raw_table_assets_loads_each_file_and_the_metadata(
     assert result.success
     things = warehouse.get_rows("example.raw_things")
     others = warehouse.get_rows("example.raw_others")
-    [metadata] = warehouse.get_rows("example.raw_landing_metadata")
+    [metadata] = warehouse.get_rows("example.raw_release_landing_metadata")
     assert (list(things[0]), len(things)) == (["Code"], 3)
     assert (list(others[0]), len(others)) == (["code"], 2)
     assert list(metadata.values()) == [
@@ -162,7 +170,7 @@ def test_build_raw_table_assets_loads_each_file_and_the_metadata(
     assert {
         materialization.asset_key: materialization.metadata
         for materialization in result.asset_materializations_for_node(
-            "example_raw_tables"
+            "example_release_raw_tables"
         )
     } == {
         dg.AssetKey(asset): {
@@ -172,7 +180,7 @@ def test_build_raw_table_assets_loads_each_file_and_the_metadata(
         for asset, table, rows in [
             ("example_raw_things", "raw_things", 3),
             ("example_raw_others", "raw_others", 2),
-            ("example_raw_landing_metadata", "raw_landing_metadata", 1),
+            ("example_release_raw_landing_metadata", "raw_release_landing_metadata", 1),
         ]
     }
     assert all(check.passed for check in result.get_asset_check_evaluations())
@@ -216,10 +224,10 @@ def test_build_raw_table_assets_failed_table_load_records_no_metadata(
     )
 
     assert not result.success
-    assert dg.AssetKey("example_raw_landing_metadata") not in {
+    assert dg.AssetKey("example_release_raw_landing_metadata") not in {
         materialization.asset_key
         for materialization in result.asset_materializations_for_node(
-            "example_raw_tables"
+            "example_release_raw_tables"
         )
     }
 
@@ -239,11 +247,11 @@ def test_build_raw_table_assets_refuses_an_incomplete_directory_naming_its_landi
         raise_on_error=False,
     )
 
-    failure = result.failure_data_for_node("example_raw_tables")
+    failure = result.failure_data_for_node("example_release_raw_tables")
     assert failure is not None
     assert failure.error is not None
-    assert "materialize example_landing" in failure.error.to_string()
-    assert not result.asset_materializations_for_node("example_raw_tables")
+    assert "materialize example_release_landing" in failure.error.to_string()
+    assert not result.asset_materializations_for_node("example_release_raw_tables")
 
 
 def test_build_raw_table_assets_refuses_a_release_name_that_is_not_an_identifier() -> (
@@ -253,6 +261,8 @@ def test_build_raw_table_assets_refuses_a_release_name_that_is_not_an_identifier
     assets are defined"""
     with pytest.raises(ValueError, match="Crs Source"):
         build_raw_table_assets(
+            landing=example_landing,
+            dataset="release",
             group="example",
             title="Example",
             tables=TABLES,
@@ -280,8 +290,8 @@ def test_build_raw_table_assets_mismatched_release_names_load_no_table(
     )
 
     assert not result.success
-    assert not result.asset_materializations_for_node("example_raw_tables")
-    for table in ("raw_things", "raw_others", "raw_landing_metadata"):
+    assert not result.asset_materializations_for_node("example_release_raw_tables")
+    for table in ("raw_things", "raw_others", "raw_release_landing_metadata"):
         with pytest.raises(duckdb.CatalogException):
             warehouse.get_rows(f"example.{table}")
 
@@ -292,7 +302,7 @@ def test_build_raw_table_assets_defines_the_assets_downstream_of_the_directory()
     """Test each asset's dep, group, description, automation and blocking checks"""
     assets = build_example()
 
-    landing = dg.AssetKey("example_landing")
+    landing = dg.AssetKey("example_release_landing")
     assert assets.keys_by_input_name == {"landing_directory": landing}
     assert {key: spec.description for key, spec in assets.specs_by_key.items()} == {
         dg.AssetKey(
@@ -302,7 +312,7 @@ def test_build_raw_table_assets_defines_the_assets_downstream_of_the_directory()
             "example_raw_others"
         ): "Raw Example table loaded from others.parquet",
         dg.AssetKey(
-            "example_raw_landing_metadata"
+            "example_release_raw_landing_metadata"
         ): "Extraction metadata for the Example raw data",
     }
     for spec in assets.specs:

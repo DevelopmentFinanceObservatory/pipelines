@@ -3,7 +3,7 @@ with metadata as (
         source_release_date,
         extract(year from source_release_date) as release_year,
         extract(month from source_release_date) as release_month
-    from {{ source("imf_weo", "raw_landing_metadata") }}
+    from {{ source("imf_weo", "raw_weo_landing_metadata") }}
 ),
 
 extraction as (

@@ -24,7 +24,7 @@ metadata as (
         cast(extract(year from source_release_date) + 1 as string)
             as following_year,
         extract(month from source_release_date) as release_month
-    from {{ source("world_bank_ids", "raw_landing_metadata") }}
+    from {{ source("world_bank_ids", "raw_ids_landing_metadata") }}
 ),
 
 extraction as (

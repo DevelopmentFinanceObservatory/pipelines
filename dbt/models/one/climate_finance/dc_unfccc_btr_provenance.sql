@@ -4,7 +4,7 @@
 -- carries no next release date. The UNFCCC terms have no licence type node.
 with metadata as (
     select cast(source_release_date as string) as imported_source_release_date
-    from {{ source("one_climate_finance", "raw_landing_metadata") }}
+    from {{ source("one_climate_finance", "raw_climate_finance_landing_metadata") }}
 ),
 
 observation_range as (

@@ -79,6 +79,8 @@ imf_weo_landing = build_landing_asset(
 
 
 imf_weo_raw_tables = build_raw_table_assets(
+    landing=imf_weo_landing,
+    dataset="weo",
     group="imf_weo",
     title="IMF WEO",
     tables=[

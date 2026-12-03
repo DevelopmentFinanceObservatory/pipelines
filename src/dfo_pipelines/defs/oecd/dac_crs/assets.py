@@ -72,6 +72,8 @@ oecd_dac_crs_landing = build_landing_asset(
 
 
 oecd_dac_crs_raw_tables = build_raw_table_assets(
+    landing=oecd_dac_crs_landing,
+    dataset="dac_crs",
     group="oecd_dac_crs",
     title="OECD DAC CRS",
     tables=[
