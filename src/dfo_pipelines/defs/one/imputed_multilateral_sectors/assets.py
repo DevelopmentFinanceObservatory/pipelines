@@ -383,6 +383,8 @@ one_imputed_multilateral_sectors_landing = build_landing_asset(
 
 
 one_imputed_multilateral_sectors_raw_tables = build_raw_table_assets(
+    landing=one_imputed_multilateral_sectors_landing,
+    dataset="imputed_multilateral_sectors",
     group="one_imputed_multilateral_sectors",
     title="imputed multilateral spending by purpose",
     tables=[

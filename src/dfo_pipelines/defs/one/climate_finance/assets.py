@@ -117,6 +117,8 @@ one_climate_finance_landing = build_landing_asset(
 
 
 one_climate_finance_raw_tables = build_raw_table_assets(
+    landing=one_climate_finance_landing,
+    dataset="climate_finance",
     group=SCHEMA,
     title="climate finance",
     tables=[

@@ -62,19 +62,23 @@ class RawTableSpec:
 
 def build_raw_table_assets(
     *,
+    landing: dg.AssetsDefinition,
+    dataset: str,
     group: str,
     title: str,
     tables: Sequence[RawTableSpec],
     release_names: Collection[str] = ("source",),
 ) -> dg.AssetsDefinition:
-    """Assets loading the `<group>_landing` asset into database tables
+    """Assets loading the `<name>_landing` asset into database tables
 
     Validates the extraction metadata's release names, loads each of `tables`, whose
     asset has a blocking check that the table holds rows, then loads the metadata into
-    `raw_landing_metadata`.
+    `raw_<dataset>_landing_metadata`, with asset `<name>_raw_landing_metadata`.
 
     Args:
-        group: Group of the source, naming the landing asset and the schema.
+        landing: The `<name>_landing` asset the tables load from.
+        dataset: Dataset of the landing, naming its metadata table.
+        group: Group of the source, naming the schema.
         title: Name of the source in the descriptions, such as "OECD DAC1".
         tables: The landing directory's files and the tables they load into.
         release_names: Names of the releases the metadata records a date for.
@@ -90,11 +94,13 @@ def build_raw_table_assets(
                 f"Invalid release name {name!r}: must match "
                 f"{_RELEASE_NAME_PATTERN.pattern!r}"
             )
-    landing_key = dg.AssetKey(f"{group}_landing")
-    metadata_key = dg.AssetKey(f"{group}_raw_landing_metadata")
+    landing_key = landing.key
+    landing_name = landing_key.to_user_string().removesuffix("_landing")
+    metadata_key = dg.AssetKey(f"{landing_name}_raw_landing_metadata")
+    metadata_table = f"raw_{dataset}_landing_metadata"
 
     @dg.multi_asset(
-        name=f"{group}_raw_tables",
+        name=f"{landing_name}_raw_tables",
         specs=[
             *(
                 dg.AssetSpec(
@@ -146,10 +152,10 @@ def build_raw_table_assets(
                 asset_key=dg.AssetKey(raw_table.asset),
             )
         rows = warehouse.load_rows(
-            [metadata.as_row()], schema=group, table="raw_landing_metadata"
+            [metadata.as_row()], schema=group, table=metadata_table
         )
         yield metadata_table_result(
-            f"{group}.raw_landing_metadata", rows, asset_key=metadata_key
+            f"{group}.{metadata_table}", rows, asset_key=metadata_key
         )
 
     return raw_tables

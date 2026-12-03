@@ -58,7 +58,7 @@ sources:
             description: >
               Amount in millions of US dollars, US dollars per person for ODA per
               capita, or a percentage of the recipient's GNI
-      - name: raw_landing_metadata
+      - name: raw_dac2a_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
           table.

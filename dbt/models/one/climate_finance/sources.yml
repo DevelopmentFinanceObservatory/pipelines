@@ -281,7 +281,7 @@ sources:
           - name: grant_equiv_usd
             data_type: double
             description: Grant equivalent as the party reports it, in USD at the party's own exchange rate
-      - name: raw_landing_metadata
+      - name: raw_climate_finance_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
           tables.
