@@ -196,3 +196,254 @@ dcid:Country,YEM,dcid:country/YEM,Yemen,imfEconomyCode
 dcid:Country,ZAF,dcid:country/ZAF,South Africa,imfEconomyCode
 dcid:Country,ZMB,dcid:country/ZMB,Zambia,imfEconomyCode
 dcid:Country,ZWE,dcid:country/ZWE,Zimbabwe,imfEconomyCode
+dcid:Country,AD,dcid:country/AND,Andorra,isoCode
+dcid:Country,AE,dcid:country/ARE,United Arab Emirates,isoCode
+dcid:Country,AF,dcid:country/AFG,Afghanistan,isoCode
+dcid:Country,AG,dcid:country/ATG,Antigua and Barbuda,isoCode
+dcid:Country,AI,dcid:country/AIA,Anguilla,isoCode
+dcid:Country,AL,dcid:country/ALB,Albania,isoCode
+dcid:Country,AM,dcid:country/ARM,Armenia,isoCode
+dcid:Country,AN,dcid:country/ANT,Netherlands Antilles,isoCode
+dcid:Country,AO,dcid:country/AGO,Angola,isoCode
+dcid:Country,AQ,dcid:country/ATA,Antarctica,isoCode
+dcid:Country,AR,dcid:country/ARG,Argentina,isoCode
+dcid:Country,AS,dcid:country/ASM,American Samoa,isoCode
+dcid:Country,AT,dcid:country/AUT,Austria,isoCode
+dcid:Country,AU,dcid:country/AUS,Australia,isoCode
+dcid:Country,AW,dcid:country/ABW,Aruba,isoCode
+dcid:Country,AX,dcid:country/ALA,Åland Islands,isoCode
+dcid:Country,AZ,dcid:country/AZE,Azerbaijan,isoCode
+dcid:Country,BA,dcid:country/BIH,Bosnia and Herzegovina,isoCode
+dcid:Country,BB,dcid:country/BRB,Barbados,isoCode
+dcid:Country,BD,dcid:country/BGD,Bangladesh,isoCode
+dcid:Country,BE,dcid:country/BEL,Belgium,isoCode
+dcid:Country,BF,dcid:country/BFA,Burkina Faso,isoCode
+dcid:Country,BG,dcid:country/BGR,Bulgaria,isoCode
+dcid:Country,BH,dcid:country/BHR,Bahrain,isoCode
+dcid:Country,BI,dcid:country/BDI,Burundi,isoCode
+dcid:Country,BJ,dcid:country/BEN,Benin,isoCode
+dcid:Country,BL,dcid:country/BLM,Saint Barthélemy,isoCode
+dcid:Country,BM,dcid:country/BMU,Bermuda,isoCode
+dcid:Country,BN,dcid:country/BRN,Brunei,isoCode
+dcid:Country,BO,dcid:country/BOL,Bolivia,isoCode
+dcid:Country,BQ,dcid:country/BES,"Bonaire, Sint Eustatius and Saba",isoCode
+dcid:Country,BR,dcid:country/BRA,Brazil,isoCode
+dcid:Country,BS,dcid:country/BHS,Bahamas,isoCode
+dcid:Country,BT,dcid:country/BTN,Bhutan,isoCode
+dcid:Country,BV,dcid:country/BVT,Bouvet Island,isoCode
+dcid:Country,BW,dcid:country/BWA,Botswana,isoCode
+dcid:Country,BY,dcid:country/BLR,Belarus,isoCode
+dcid:Country,BZ,dcid:country/BLZ,Belize,isoCode
+dcid:Country,CA,dcid:country/CAN,Canada,isoCode
+dcid:Country,CC,dcid:country/CCK,Cocos (Keeling) Islands,isoCode
+dcid:Country,CD,dcid:country/COD,Congo [DRC],isoCode
+dcid:Country,CF,dcid:country/CAF,Central African Republic,isoCode
+dcid:Country,CG,dcid:country/COG,Congo [Republic],isoCode
+dcid:Country,CH,dcid:country/CHE,Switzerland,isoCode
+dcid:Country,CI,dcid:country/CIV,Côte d'Ivoire,isoCode
+dcid:Country,CK,dcid:country/COK,Cook Islands,isoCode
+dcid:Country,CL,dcid:country/CHL,Chile,isoCode
+dcid:Country,CM,dcid:country/CMR,Cameroon,isoCode
+dcid:Country,CN,dcid:country/CHN,China,isoCode
+dcid:Country,CO,dcid:country/COL,Colombia,isoCode
+dcid:Country,CR,dcid:country/CRI,Costa Rica,isoCode
+dcid:Country,CU,dcid:country/CUB,Cuba,isoCode
+dcid:Country,CV,dcid:country/CPV,Cape Verde,isoCode
+dcid:Country,CW,dcid:country/CUW,Curaçao,isoCode
+dcid:Country,CX,dcid:country/CXR,Christmas Island,isoCode
+dcid:Country,CY,dcid:country/CYP,Cyprus,isoCode
+dcid:Country,CZ,dcid:country/CZE,Czech Republic,isoCode
+dcid:Country,DE,dcid:country/DEU,Germany,isoCode
+dcid:Country,DJ,dcid:country/DJI,Djibouti,isoCode
+dcid:Country,DK,dcid:country/DNK,Denmark,isoCode
+dcid:Country,DM,dcid:country/DMA,Dominica,isoCode
+dcid:Country,DO,dcid:country/DOM,Dominican Republic,isoCode
+dcid:Country,DZ,dcid:country/DZA,Algeria,isoCode
+dcid:Country,EC,dcid:country/ECU,Ecuador,isoCode
+dcid:Country,EE,dcid:country/EST,Estonia,isoCode
+dcid:Country,EG,dcid:country/EGY,Egypt,isoCode
+dcid:Country,EH,dcid:country/ESH,Western Sahara,isoCode
+dcid:Country,ER,dcid:country/ERI,Eritrea,isoCode
+dcid:Country,ES,dcid:country/ESP,Spain,isoCode
+dcid:Country,ET,dcid:country/ETH,Ethiopia,isoCode
+dcid:Country,FI,dcid:country/FIN,Finland,isoCode
+dcid:Country,FJ,dcid:country/FJI,Fiji,isoCode
+dcid:Country,FK,dcid:country/FLK,Falkland Islands,isoCode
+dcid:Country,FM,dcid:country/FSM,Federated States of Micronesia,isoCode
+dcid:Country,FO,dcid:country/FRO,Faroe Islands,isoCode
+dcid:Country,FR,dcid:country/FRA,France,isoCode
+dcid:Country,GA,dcid:country/GAB,Gabon,isoCode
+dcid:Country,GB,dcid:country/GBR,United Kingdom,isoCode
+dcid:Country,GD,dcid:country/GRD,Grenada,isoCode
+dcid:Country,GE,dcid:country/GEO,Georgia,isoCode
+dcid:Country,GF,dcid:country/GUF,French Guiana,isoCode
+dcid:Country,GG,dcid:country/GGY,Guernsey,isoCode
+dcid:Country,GH,dcid:country/GHA,Ghana,isoCode
+dcid:Country,GI,dcid:country/GIB,Gibraltar,isoCode
+dcid:Country,GL,dcid:country/GRL,Greenland,isoCode
+dcid:Country,GM,dcid:country/GMB,Gambia,isoCode
+dcid:Country,GN,dcid:country/GIN,Guinea,isoCode
+dcid:Country,GP,dcid:country/GLP,Guadeloupe,isoCode
+dcid:Country,GQ,dcid:country/GNQ,Equatorial Guinea,isoCode
+dcid:Country,GR,dcid:country/GRC,Greece,isoCode
+dcid:Country,GS,dcid:country/SGS,South Georgia and the South Sandwich Islands,isoCode
+dcid:Country,GT,dcid:country/GTM,Guatemala,isoCode
+dcid:Country,GU,dcid:country/GUM,Guam,isoCode
+dcid:Country,GW,dcid:country/GNB,Guinea-Bissau,isoCode
+dcid:Country,GY,dcid:country/GUY,Guyana,isoCode
+dcid:Country,HK,dcid:country/HKG,Hong Kong,isoCode
+dcid:Country,HM,dcid:country/HMD,Heard Island and McDonald Islands,isoCode
+dcid:Country,HN,dcid:country/HND,Honduras,isoCode
+dcid:Country,HR,dcid:country/HRV,Croatia,isoCode
+dcid:Country,HT,dcid:country/HTI,Haiti,isoCode
+dcid:Country,HU,dcid:country/HUN,Hungary,isoCode
+dcid:Country,ID,dcid:country/IDN,Indonesia,isoCode
+dcid:Country,IE,dcid:country/IRL,Ireland,isoCode
+dcid:Country,IL,dcid:country/ISR,Israel,isoCode
+dcid:Country,IM,dcid:country/IMN,Isle of Man,isoCode
+dcid:Country,IN,dcid:country/IND,India,isoCode
+dcid:Country,IO,dcid:country/IOT,British Indian Ocean Territory,isoCode
+dcid:Country,IQ,dcid:country/IRQ,Iraq,isoCode
+dcid:Country,IR,dcid:country/IRN,Iran,isoCode
+dcid:Country,IS,dcid:country/ISL,Iceland,isoCode
+dcid:Country,IT,dcid:country/ITA,Italy,isoCode
+dcid:Country,JE,dcid:country/JEY,Jersey,isoCode
+dcid:Country,JM,dcid:country/JAM,Jamaica,isoCode
+dcid:Country,JO,dcid:country/JOR,Jordan,isoCode
+dcid:Country,JP,dcid:country/JPN,Japan,isoCode
+dcid:Country,KE,dcid:country/KEN,Kenya,isoCode
+dcid:Country,KG,dcid:country/KGZ,Kyrgyzstan,isoCode
+dcid:Country,KH,dcid:country/KHM,Cambodia,isoCode
+dcid:Country,KI,dcid:country/KIR,Kiribati,isoCode
+dcid:Country,KM,dcid:country/COM,Comoros,isoCode
+dcid:Country,KN,dcid:country/KNA,Saint Kitts and Nevis,isoCode
+dcid:Country,KP,dcid:country/PRK,North Korea,isoCode
+dcid:Country,KR,dcid:country/KOR,South Korea,isoCode
+dcid:Country,KW,dcid:country/KWT,Kuwait,isoCode
+dcid:Country,KY,dcid:country/CYM,Cayman Islands,isoCode
+dcid:Country,KZ,dcid:country/KAZ,Kazakhstan,isoCode
+dcid:Country,LA,dcid:country/LAO,Laos,isoCode
+dcid:Country,LB,dcid:country/LBN,Lebanon,isoCode
+dcid:Country,LC,dcid:country/LCA,Saint Lucia,isoCode
+dcid:Country,LI,dcid:country/LIE,Liechtenstein,isoCode
+dcid:Country,LK,dcid:country/LKA,Sri Lanka,isoCode
+dcid:Country,LR,dcid:country/LBR,Liberia,isoCode
+dcid:Country,LS,dcid:country/LSO,Lesotho,isoCode
+dcid:Country,LT,dcid:country/LTU,Lithuania,isoCode
+dcid:Country,LU,dcid:country/LUX,Luxembourg,isoCode
+dcid:Country,LV,dcid:country/LVA,Latvia,isoCode
+dcid:Country,LY,dcid:country/LBY,Libya,isoCode
+dcid:Country,MA,dcid:country/MAR,Morocco,isoCode
+dcid:Country,MC,dcid:country/MCO,Monaco,isoCode
+dcid:Country,MD,dcid:country/MDA,Moldova,isoCode
+dcid:Country,ME,dcid:country/MNE,Montenegro,isoCode
+dcid:Country,MF,dcid:country/MAF,Saint Martin,isoCode
+dcid:Country,MG,dcid:country/MDG,Madagascar,isoCode
+dcid:Country,MH,dcid:country/MHL,Marshall Islands,isoCode
+dcid:Country,MK,dcid:country/MKD,Macedonia [FYROM],isoCode
+dcid:Country,ML,dcid:country/MLI,Mali,isoCode
+dcid:Country,MM,dcid:country/MMR,Myanmar,isoCode
+dcid:Country,MN,dcid:country/MNG,Mongolia,isoCode
+dcid:Country,MO,dcid:country/MAC,Macau,isoCode
+dcid:Country,MP,dcid:country/MNP,Northern Mariana Islands,isoCode
+dcid:Country,MQ,dcid:country/MTQ,Martinique,isoCode
+dcid:Country,MR,dcid:country/MRT,Mauritania,isoCode
+dcid:Country,MS,dcid:country/MSR,Montserrat,isoCode
+dcid:Country,MT,dcid:country/MLT,Malta,isoCode
+dcid:Country,MU,dcid:country/MUS,Mauritius,isoCode
+dcid:Country,MV,dcid:country/MDV,Maldives,isoCode
+dcid:Country,MW,dcid:country/MWI,Malawi,isoCode
+dcid:Country,MX,dcid:country/MEX,Mexico,isoCode
+dcid:Country,MY,dcid:country/MYS,Malaysia,isoCode
+dcid:Country,MZ,dcid:country/MOZ,Mozambique,isoCode
+dcid:Country,NA,dcid:country/NAM,Namibia,isoCode
+dcid:Country,NC,dcid:country/NCL,New Caledonia,isoCode
+dcid:Country,NE,dcid:country/NER,Niger,isoCode
+dcid:Country,NF,dcid:country/NFK,Norfolk Island,isoCode
+dcid:Country,NG,dcid:country/NGA,Nigeria,isoCode
+dcid:Country,NI,dcid:country/NIC,Nicaragua,isoCode
+dcid:Country,NL,dcid:country/NLD,Netherlands,isoCode
+dcid:Country,NO,dcid:country/NOR,Norway,isoCode
+dcid:Country,NP,dcid:country/NPL,Nepal,isoCode
+dcid:Country,NR,dcid:country/NRU,Nauru,isoCode
+dcid:Country,NU,dcid:country/NIU,Niue,isoCode
+dcid:Country,NZ,dcid:country/NZL,New Zealand,isoCode
+dcid:Country,OM,dcid:country/OMN,Oman,isoCode
+dcid:Country,PA,dcid:country/PAN,Panama,isoCode
+dcid:Country,PE,dcid:country/PER,Peru,isoCode
+dcid:Country,PF,dcid:country/PYF,French Polynesia,isoCode
+dcid:Country,PG,dcid:country/PNG,Papua New Guinea,isoCode
+dcid:Country,PH,dcid:country/PHL,Philippines,isoCode
+dcid:Country,PK,dcid:country/PAK,Pakistan,isoCode
+dcid:Country,PL,dcid:country/POL,Poland,isoCode
+dcid:Country,PM,dcid:country/SPM,Saint Pierre and Miquelon,isoCode
+dcid:Country,PN,dcid:country/PCN,Pitcairn Islands,isoCode
+dcid:Country,PR,dcid:country/PRI,Puerto Rico,isoCode
+dcid:Country,PS,dcid:country/PSE,Palestinian Territories,isoCode
+dcid:Country,PT,dcid:country/PRT,Portugal,isoCode
+dcid:Country,PW,dcid:country/PLW,Palau,isoCode
+dcid:Country,PY,dcid:country/PRY,Paraguay,isoCode
+dcid:Country,QA,dcid:country/QAT,Qatar,isoCode
+dcid:Country,RE,dcid:country/REU,Réunion,isoCode
+dcid:Country,RO,dcid:country/ROU,Romania,isoCode
+dcid:Country,RS,dcid:country/SRB,Serbia,isoCode
+dcid:Country,RU,dcid:country/RUS,Russia,isoCode
+dcid:Country,RW,dcid:country/RWA,Rwanda,isoCode
+dcid:Country,SA,dcid:country/SAU,Saudi Arabia,isoCode
+dcid:Country,SB,dcid:country/SLB,Solomon Islands,isoCode
+dcid:Country,SC,dcid:country/SYC,Seychelles,isoCode
+dcid:Country,SD,dcid:country/SDN,Sudan,isoCode
+dcid:Country,SE,dcid:country/SWE,Sweden,isoCode
+dcid:Country,SG,dcid:country/SGP,Singapore,isoCode
+dcid:Country,SH,dcid:country/SHN,Saint Helena,isoCode
+dcid:Country,SI,dcid:country/SVN,Slovenia,isoCode
+dcid:Country,SJ,dcid:country/SJM,Svalbard and Jan Mayen,isoCode
+dcid:Country,SK,dcid:country/SVK,Slovakia,isoCode
+dcid:Country,SL,dcid:country/SLE,Sierra Leone,isoCode
+dcid:Country,SM,dcid:country/SMR,San Marino,isoCode
+dcid:Country,SN,dcid:country/SEN,Senegal,isoCode
+dcid:Country,SO,dcid:country/SOM,Somalia,isoCode
+dcid:Country,SR,dcid:country/SUR,Suriname,isoCode
+dcid:Country,SS,dcid:country/SSD,South Sudan,isoCode
+dcid:Country,ST,dcid:country/STP,São Tomé and Príncipe,isoCode
+dcid:Country,SV,dcid:country/SLV,El Salvador,isoCode
+dcid:Country,SX,dcid:country/SXM,Sint Maarten,isoCode
+dcid:Country,SY,dcid:country/SYR,Syria,isoCode
+dcid:Country,SZ,dcid:country/SWZ,Eswatini,isoCode
+dcid:Country,TC,dcid:country/TCA,Turks and Caicos Islands,isoCode
+dcid:Country,TD,dcid:country/TCD,Chad,isoCode
+dcid:Country,TF,dcid:country/ATF,French Southern Territories,isoCode
+dcid:Country,TG,dcid:country/TGO,Togo,isoCode
+dcid:Country,TH,dcid:country/THA,Thailand,isoCode
+dcid:Country,TJ,dcid:country/TJK,Tajikistan,isoCode
+dcid:Country,TK,dcid:country/TKL,Tokelau,isoCode
+dcid:Country,TL,dcid:country/TLS,East Timor,isoCode
+dcid:Country,TM,dcid:country/TKM,Turkmenistan,isoCode
+dcid:Country,TN,dcid:country/TUN,Tunisia,isoCode
+dcid:Country,TO,dcid:country/TON,Tonga,isoCode
+dcid:Country,TR,dcid:country/TUR,Turkey,isoCode
+dcid:Country,TT,dcid:country/TTO,Trinidad and Tobago,isoCode
+dcid:Country,TV,dcid:country/TUV,Tuvalu,isoCode
+dcid:Country,TW,dcid:country/TWN,Taiwan,isoCode
+dcid:Country,TZ,dcid:country/TZA,Tanzania,isoCode
+dcid:Country,UA,dcid:country/UKR,Ukraine,isoCode
+dcid:Country,UG,dcid:country/UGA,Uganda,isoCode
+dcid:Country,UM,dcid:country/UMI,U.S. Minor Outlying Islands,isoCode
+dcid:Country,US,dcid:country/USA,United States,isoCode
+dcid:Country,UY,dcid:country/URY,Uruguay,isoCode
+dcid:Country,UZ,dcid:country/UZB,Uzbekistan,isoCode
+dcid:Country,VA,dcid:country/VAT,Vatican City,isoCode
+dcid:Country,VC,dcid:country/VCT,Saint Vincent and the Grenadines,isoCode
+dcid:Country,VE,dcid:country/VEN,Venezuela,isoCode
+dcid:Country,VG,dcid:country/VGB,British Virgin Islands,isoCode
+dcid:Country,VI,dcid:country/VIR,U.S. Virgin Islands,isoCode
+dcid:Country,VN,dcid:country/VNM,Vietnam,isoCode
+dcid:Country,VU,dcid:country/VUT,Vanuatu,isoCode
+dcid:Country,WF,dcid:country/WLF,Wallis and Futuna,isoCode
+dcid:Country,WS,dcid:country/WSM,Samoa,isoCode
+dcid:Country,XK,dcid:country/XKS,Kosovo,isoCode
+dcid:Country,YE,dcid:country/YEM,Yemen,isoCode
+dcid:Country,YT,dcid:country/MYT,Mayotte,isoCode
+dcid:Country,ZA,dcid:country/ZAF,South Africa,isoCode
+dcid:Country,ZM,dcid:country/ZMB,Zambia,isoCode
+dcid:Country,ZW,dcid:country/ZWE,Zimbabwe,isoCode

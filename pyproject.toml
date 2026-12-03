@@ -160,4 +160,4 @@ show_missing = true
 precision = 2
 
 [tool.uv.sources]
-dfo-ontology = { git = "https://github.com/DevelopmentFinanceObservatory/ontology", rev = "56a4d77084ab15f0814bdaae1dc39d5d97ee6355" }
+dfo-ontology = { git = "https://github.com/DevelopmentFinanceObservatory/ontology", rev = "164e5e8edfd37ec9c57e9d4e0acec422f2ece332" }
