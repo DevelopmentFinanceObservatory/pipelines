@@ -205,13 +205,11 @@ dcid:Country,AL,dcid:country/ALB,Albania,isoCode
 dcid:Country,AM,dcid:country/ARM,Armenia,isoCode
 dcid:Country,AN,dcid:country/ANT,Netherlands Antilles,isoCode
 dcid:Country,AO,dcid:country/AGO,Angola,isoCode
-dcid:Country,AQ,dcid:country/ATA,Antarctica,isoCode
 dcid:Country,AR,dcid:country/ARG,Argentina,isoCode
 dcid:Country,AS,dcid:country/ASM,American Samoa,isoCode
 dcid:Country,AT,dcid:country/AUT,Austria,isoCode
 dcid:Country,AU,dcid:country/AUS,Australia,isoCode
 dcid:Country,AW,dcid:country/ABW,Aruba,isoCode
-dcid:Country,AX,dcid:country/ALA,Åland Islands,isoCode
 dcid:Country,AZ,dcid:country/AZE,Azerbaijan,isoCode
 dcid:Country,BA,dcid:country/BIH,Bosnia and Herzegovina,isoCode
 dcid:Country,BB,dcid:country/BRB,Barbados,isoCode
@@ -222,20 +220,16 @@ dcid:Country,BG,dcid:country/BGR,Bulgaria,isoCode
 dcid:Country,BH,dcid:country/BHR,Bahrain,isoCode
 dcid:Country,BI,dcid:country/BDI,Burundi,isoCode
 dcid:Country,BJ,dcid:country/BEN,Benin,isoCode
-dcid:Country,BL,dcid:country/BLM,Saint Barthélemy,isoCode
 dcid:Country,BM,dcid:country/BMU,Bermuda,isoCode
 dcid:Country,BN,dcid:country/BRN,Brunei,isoCode
 dcid:Country,BO,dcid:country/BOL,Bolivia,isoCode
-dcid:Country,BQ,dcid:country/BES,"Bonaire, Sint Eustatius and Saba",isoCode
 dcid:Country,BR,dcid:country/BRA,Brazil,isoCode
 dcid:Country,BS,dcid:country/BHS,Bahamas,isoCode
 dcid:Country,BT,dcid:country/BTN,Bhutan,isoCode
-dcid:Country,BV,dcid:country/BVT,Bouvet Island,isoCode
 dcid:Country,BW,dcid:country/BWA,Botswana,isoCode
 dcid:Country,BY,dcid:country/BLR,Belarus,isoCode
 dcid:Country,BZ,dcid:country/BLZ,Belize,isoCode
 dcid:Country,CA,dcid:country/CAN,Canada,isoCode
-dcid:Country,CC,dcid:country/CCK,Cocos (Keeling) Islands,isoCode
 dcid:Country,CD,dcid:country/COD,Congo [DRC],isoCode
 dcid:Country,CF,dcid:country/CAF,Central African Republic,isoCode
 dcid:Country,CG,dcid:country/COG,Congo [Republic],isoCode
@@ -250,7 +244,6 @@ dcid:Country,CR,dcid:country/CRI,Costa Rica,isoCode
 dcid:Country,CU,dcid:country/CUB,Cuba,isoCode
 dcid:Country,CV,dcid:country/CPV,Cape Verde,isoCode
 dcid:Country,CW,dcid:country/CUW,Curaçao,isoCode
-dcid:Country,CX,dcid:country/CXR,Christmas Island,isoCode
 dcid:Country,CY,dcid:country/CYP,Cyprus,isoCode
 dcid:Country,CZ,dcid:country/CZE,Czech Republic,isoCode
 dcid:Country,DE,dcid:country/DEU,Germany,isoCode
@@ -262,7 +255,6 @@ dcid:Country,DZ,dcid:country/DZA,Algeria,isoCode
 dcid:Country,EC,dcid:country/ECU,Ecuador,isoCode
 dcid:Country,EE,dcid:country/EST,Estonia,isoCode
 dcid:Country,EG,dcid:country/EGY,Egypt,isoCode
-dcid:Country,EH,dcid:country/ESH,Western Sahara,isoCode
 dcid:Country,ER,dcid:country/ERI,Eritrea,isoCode
 dcid:Country,ES,dcid:country/ESP,Spain,isoCode
 dcid:Country,ET,dcid:country/ETH,Ethiopia,isoCode
@@ -276,8 +268,6 @@ dcid:Country,GA,dcid:country/GAB,Gabon,isoCode
 dcid:Country,GB,dcid:country/GBR,United Kingdom,isoCode
 dcid:Country,GD,dcid:country/GRD,Grenada,isoCode
 dcid:Country,GE,dcid:country/GEO,Georgia,isoCode
-dcid:Country,GF,dcid:country/GUF,French Guiana,isoCode
-dcid:Country,GG,dcid:country/GGY,Guernsey,isoCode
 dcid:Country,GH,dcid:country/GHA,Ghana,isoCode
 dcid:Country,GI,dcid:country/GIB,Gibraltar,isoCode
 dcid:Country,GL,dcid:country/GRL,Greenland,isoCode
@@ -286,13 +276,11 @@ dcid:Country,GN,dcid:country/GIN,Guinea,isoCode
 dcid:Country,GP,dcid:country/GLP,Guadeloupe,isoCode
 dcid:Country,GQ,dcid:country/GNQ,Equatorial Guinea,isoCode
 dcid:Country,GR,dcid:country/GRC,Greece,isoCode
-dcid:Country,GS,dcid:country/SGS,South Georgia and the South Sandwich Islands,isoCode
 dcid:Country,GT,dcid:country/GTM,Guatemala,isoCode
 dcid:Country,GU,dcid:country/GUM,Guam,isoCode
 dcid:Country,GW,dcid:country/GNB,Guinea-Bissau,isoCode
 dcid:Country,GY,dcid:country/GUY,Guyana,isoCode
 dcid:Country,HK,dcid:country/HKG,Hong Kong,isoCode
-dcid:Country,HM,dcid:country/HMD,Heard Island and McDonald Islands,isoCode
 dcid:Country,HN,dcid:country/HND,Honduras,isoCode
 dcid:Country,HR,dcid:country/HRV,Croatia,isoCode
 dcid:Country,HT,dcid:country/HTI,Haiti,isoCode
@@ -302,12 +290,10 @@ dcid:Country,IE,dcid:country/IRL,Ireland,isoCode
 dcid:Country,IL,dcid:country/ISR,Israel,isoCode
 dcid:Country,IM,dcid:country/IMN,Isle of Man,isoCode
 dcid:Country,IN,dcid:country/IND,India,isoCode
-dcid:Country,IO,dcid:country/IOT,British Indian Ocean Territory,isoCode
 dcid:Country,IQ,dcid:country/IRQ,Iraq,isoCode
 dcid:Country,IR,dcid:country/IRN,Iran,isoCode
 dcid:Country,IS,dcid:country/ISL,Iceland,isoCode
 dcid:Country,IT,dcid:country/ITA,Italy,isoCode
-dcid:Country,JE,dcid:country/JEY,Jersey,isoCode
 dcid:Country,JM,dcid:country/JAM,Jamaica,isoCode
 dcid:Country,JO,dcid:country/JOR,Jordan,isoCode
 dcid:Country,JP,dcid:country/JPN,Japan,isoCode
@@ -346,7 +332,6 @@ dcid:Country,MM,dcid:country/MMR,Myanmar,isoCode
 dcid:Country,MN,dcid:country/MNG,Mongolia,isoCode
 dcid:Country,MO,dcid:country/MAC,Macau,isoCode
 dcid:Country,MP,dcid:country/MNP,Northern Mariana Islands,isoCode
-dcid:Country,MQ,dcid:country/MTQ,Martinique,isoCode
 dcid:Country,MR,dcid:country/MRT,Mauritania,isoCode
 dcid:Country,MS,dcid:country/MSR,Montserrat,isoCode
 dcid:Country,MT,dcid:country/MLT,Malta,isoCode
@@ -359,7 +344,6 @@ dcid:Country,MZ,dcid:country/MOZ,Mozambique,isoCode
 dcid:Country,NA,dcid:country/NAM,Namibia,isoCode
 dcid:Country,NC,dcid:country/NCL,New Caledonia,isoCode
 dcid:Country,NE,dcid:country/NER,Niger,isoCode
-dcid:Country,NF,dcid:country/NFK,Norfolk Island,isoCode
 dcid:Country,NG,dcid:country/NGA,Nigeria,isoCode
 dcid:Country,NI,dcid:country/NIC,Nicaragua,isoCode
 dcid:Country,NL,dcid:country/NLD,Netherlands,isoCode
@@ -376,8 +360,6 @@ dcid:Country,PG,dcid:country/PNG,Papua New Guinea,isoCode
 dcid:Country,PH,dcid:country/PHL,Philippines,isoCode
 dcid:Country,PK,dcid:country/PAK,Pakistan,isoCode
 dcid:Country,PL,dcid:country/POL,Poland,isoCode
-dcid:Country,PM,dcid:country/SPM,Saint Pierre and Miquelon,isoCode
-dcid:Country,PN,dcid:country/PCN,Pitcairn Islands,isoCode
 dcid:Country,PR,dcid:country/PRI,Puerto Rico,isoCode
 dcid:Country,PS,dcid:country/PSE,Palestinian Territories,isoCode
 dcid:Country,PT,dcid:country/PRT,Portugal,isoCode
@@ -397,7 +379,6 @@ dcid:Country,SE,dcid:country/SWE,Sweden,isoCode
 dcid:Country,SG,dcid:country/SGP,Singapore,isoCode
 dcid:Country,SH,dcid:country/SHN,Saint Helena,isoCode
 dcid:Country,SI,dcid:country/SVN,Slovenia,isoCode
-dcid:Country,SJ,dcid:country/SJM,Svalbard and Jan Mayen,isoCode
 dcid:Country,SK,dcid:country/SVK,Slovakia,isoCode
 dcid:Country,SL,dcid:country/SLE,Sierra Leone,isoCode
 dcid:Country,SM,dcid:country/SMR,San Marino,isoCode
@@ -412,7 +393,6 @@ dcid:Country,SY,dcid:country/SYR,Syria,isoCode
 dcid:Country,SZ,dcid:country/SWZ,Eswatini,isoCode
 dcid:Country,TC,dcid:country/TCA,Turks and Caicos Islands,isoCode
 dcid:Country,TD,dcid:country/TCD,Chad,isoCode
-dcid:Country,TF,dcid:country/ATF,French Southern Territories,isoCode
 dcid:Country,TG,dcid:country/TGO,Togo,isoCode
 dcid:Country,TH,dcid:country/THA,Thailand,isoCode
 dcid:Country,TJ,dcid:country/TJK,Tajikistan,isoCode
@@ -428,11 +408,9 @@ dcid:Country,TW,dcid:country/TWN,Taiwan,isoCode
 dcid:Country,TZ,dcid:country/TZA,Tanzania,isoCode
 dcid:Country,UA,dcid:country/UKR,Ukraine,isoCode
 dcid:Country,UG,dcid:country/UGA,Uganda,isoCode
-dcid:Country,UM,dcid:country/UMI,U.S. Minor Outlying Islands,isoCode
 dcid:Country,US,dcid:country/USA,United States,isoCode
 dcid:Country,UY,dcid:country/URY,Uruguay,isoCode
 dcid:Country,UZ,dcid:country/UZB,Uzbekistan,isoCode
-dcid:Country,VA,dcid:country/VAT,Vatican City,isoCode
 dcid:Country,VC,dcid:country/VCT,Saint Vincent and the Grenadines,isoCode
 dcid:Country,VE,dcid:country/VEN,Venezuela,isoCode
 dcid:Country,VG,dcid:country/VGB,British Virgin Islands,isoCode
@@ -447,3 +425,5 @@ dcid:Country,YT,dcid:country/MYT,Mayotte,isoCode
 dcid:Country,ZA,dcid:country/ZAF,South Africa,isoCode
 dcid:Country,ZM,dcid:country/ZMB,Zambia,isoCode
 dcid:Country,ZW,dcid:country/ZWE,Zimbabwe,isoCode
+dcid:Organization,44001,dcid:InternationalBankForReconstructionAndDevelopment,International Bank for Reconstruction and Development,iatiOrganizationCode
+dcid:Organization,44002,dcid:InternationalDevelopmentAssociation,International Development Association,iatiOrganizationCode
