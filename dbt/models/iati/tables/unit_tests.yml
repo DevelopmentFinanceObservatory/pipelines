@@ -1,0 +1,775 @@
+---
+unit_tests:
+  - name: activities_keep_only_listed_publishers
+    model: int_iati_activities
+    description: Activities are selected on the publisher's Registry name, whatever their reporting organisation.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: source('iati', 'raw_tables_activity')
+        rows:
+          - {_link_activity: a1, prefix: p, iatiidentifier: A1, reportingorg_ref: XM-OTHER}
+          - {_link_activity: a2, prefix: q, iatiidentifier: A2, reportingorg_ref: XM-P}
+      - input: source('iati', 'raw_tables_defaultaidtype')
+        rows: []
+    expect:
+      rows:
+        - {activity_link: a1, prefix: p, reporting_org_ref: XM-OTHER}
+
+  - name: activities_keep_the_latest_copy_then_the_first_by_file_and_link
+    model: int_iati_activities
+    description: >
+      Of the copies of an identifier within a publisher, the one updated last
+      is kept, a copy with no update time losing to any with one; on a tie, the
+      first by file name, then by link. The same identifier at another
+      publisher is a different activity.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+          - {prefix: q}
+      - input: source('iati', 'raw_tables_activity')
+        rows:
+          - {_link_activity: a1, prefix: p, iatiidentifier: A, lastupdateddatetime: "2025-01-01T00:00:00+00:00", dataset: p-1}
+          - {_link_activity: a2, prefix: p, iatiidentifier: A, lastupdateddatetime: "2025-06-01T00:00:00+00:00", dataset: p-2}
+          - {_link_activity: a3, prefix: p, iatiidentifier: A, lastupdateddatetime: null, dataset: p-0}
+          - {_link_activity: b2, prefix: p, iatiidentifier: B, lastupdateddatetime: "2025-01-01T00:00:00+00:00", dataset: p-2}
+          - {_link_activity: b1, prefix: p, iatiidentifier: B, lastupdateddatetime: "2025-01-01T00:00:00+00:00", dataset: p-1}
+          - {_link_activity: c2, prefix: p, iatiidentifier: C, lastupdateddatetime: null, dataset: p-1}
+          - {_link_activity: c1, prefix: p, iatiidentifier: C, lastupdateddatetime: null, dataset: p-1}
+          - {_link_activity: q1, prefix: q, iatiidentifier: A, lastupdateddatetime: "2024-01-01T00:00:00+00:00", dataset: q-1}
+      - input: source('iati', 'raw_tables_defaultaidtype')
+        rows: []
+    expect:
+      rows:
+        - {prefix: p, iati_identifier: A, activity_link: a2}
+        - {prefix: p, iati_identifier: B, activity_link: b1}
+        - {prefix: p, iati_identifier: C, activity_link: c1}
+        - {prefix: q, iati_identifier: A, activity_link: q1}
+
+  - name: activities_compare_update_times_across_offsets
+    model: int_iati_activities
+    description: >
+      An update time is compared as an instant, so 10:00 at UTC+02:00 is
+      earlier than 09:00 UTC.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: source('iati', 'raw_tables_activity')
+        rows:
+          - {_link_activity: a1, prefix: p, iatiidentifier: A, lastupdateddatetime: "2025-01-01T10:00:00+02:00", dataset: p-1}
+          - {_link_activity: a2, prefix: p, iatiidentifier: A, lastupdateddatetime: "2025-01-01T09:00:00Z", dataset: p-2}
+      - input: source('iati', 'raw_tables_defaultaidtype')
+        rows: []
+    expect:
+      rows:
+        - {iati_identifier: A, activity_link: a2}
+
+  - name: activities_drop_secondary_reported_copies
+    model: int_iati_activities
+    description: >
+      A copy reported for another organisation is dropped before a copy is
+      chosen. f and null both mean the publisher reports its own activity.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: source('iati', 'raw_tables_activity')
+        rows:
+          - {_link_activity: a1, prefix: p, iatiidentifier: A, reportingorg_secondaryreporter: t, lastupdateddatetime: "2025-06-01T00:00:00Z"}
+          - {_link_activity: a2, prefix: p, iatiidentifier: A, reportingorg_secondaryreporter: f, lastupdateddatetime: "2025-01-01T00:00:00Z"}
+          - {_link_activity: b1, prefix: p, iatiidentifier: B, reportingorg_secondaryreporter: null}
+          - {_link_activity: c1, prefix: p, iatiidentifier: C, reportingorg_secondaryreporter: t}
+      - input: source('iati', 'raw_tables_defaultaidtype')
+        rows: []
+    expect:
+      rows:
+        - {iati_identifier: A, activity_link: a2}
+        - {iati_identifier: B, activity_link: b1}
+
+  - name: activities_take_a_single_vocabulary_1_default_aid_type
+    model: int_iati_activities
+    description: >
+      The default aid type is read in vocabulary 1, which a blank vocabulary
+      means too. Other vocabularies are ignored, and several vocabulary 1
+      defaults leave none. Empty strings are null.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: source('iati', 'raw_tables_activity')
+        rows:
+          - {_link_activity: a1, prefix: p, iatiidentifier: A1, defaultcurrency: EUR, defaultflowtype_code: "10", defaultfinancetype_code: "110"}
+          - {_link_activity: a2, prefix: p, iatiidentifier: A2, defaultcurrency: "", defaultflowtype_code: "", defaultfinancetype_code: ""}
+          - {_link_activity: a3, prefix: p, iatiidentifier: A3}
+          - {_link_activity: a4, prefix: p, iatiidentifier: A4}
+      - input: source('iati', 'raw_tables_defaultaidtype')
+        rows:
+          - {_link_activity: a1, vocabulary: "1", code: C01}
+          - {_link_activity: a1, vocabulary: "2", code: "1"}
+          - {_link_activity: a2, vocabulary: "", code: B02}
+          - {_link_activity: a3, vocabulary: "1", code: C01}
+          - {_link_activity: a3, vocabulary: null, code: D01}
+          - {_link_activity: a4, vocabulary: "2", code: "1"}
+    expect:
+      rows:
+        - {activity_link: a1, default_currency: EUR, default_flow_type_code: "10", default_finance_type_code: "110", default_aid_type_code: C01}
+        - {activity_link: a2, default_currency: null, default_flow_type_code: null, default_finance_type_code: null, default_aid_type_code: B02}
+        - {activity_link: a3, default_currency: null, default_flow_type_code: null, default_finance_type_code: null, default_aid_type_code: null}
+        - {activity_link: a4, default_currency: null, default_flow_type_code: null, default_finance_type_code: null, default_aid_type_code: null}
+
+  - name: transactions_keep_six_types
+    model: int_iati_transactions
+    description: >
+      Outgoing commitments, disbursements, expenditure, reimbursements,
+      purchases of equity and credit guarantees are kept, and every other type
+      dropped.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: ref('int_iati_activities')
+        rows:
+          - {prefix: p, iati_identifier: A, activity_link: a}
+      - input: source('iati', 'raw_tables_transaction')
+        rows:
+          - {_link: t1, _link_activity: a, prefix: p, transactiontype_code: "1", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t2, _link_activity: a, prefix: p, transactiontype_code: "2", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t3, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t4, _link_activity: a, prefix: p, transactiontype_code: "4", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t5, _link_activity: a, prefix: p, transactiontype_code: "5", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t6, _link_activity: a, prefix: p, transactiontype_code: "6", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t7, _link_activity: a, prefix: p, transactiontype_code: "7", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t8, _link_activity: a, prefix: p, transactiontype_code: "8", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t9, _link_activity: a, prefix: p, transactiontype_code: "9", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t10, _link_activity: a, prefix: p, transactiontype_code: "10", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t11, _link_activity: a, prefix: p, transactiontype_code: "11", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t12, _link_activity: a, prefix: p, transactiontype_code: "12", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t13, _link_activity: a, prefix: p, transactiontype_code: "13", transactiondate_isodate: "2024-01-01", value: "1"}
+      - input: source('iati', 'raw_tables_metadata')
+        rows:
+          - {data_dump_updated_at: "2026-12-02 15:03:51"}
+      - input: source('iati', 'raw_tables_transaction_aidtype')
+        rows: []
+      - input: source('iati', 'raw_tables_relatedactivity')
+        rows: []
+    expect:
+      rows:
+        - {transaction_link: t2, transaction_type_code: "2"}
+        - {transaction_link: t3, transaction_type_code: "3"}
+        - {transaction_link: t4, transaction_type_code: "4"}
+        - {transaction_link: t7, transaction_type_code: "7"}
+        - {transaction_link: t8, transaction_type_code: "8"}
+        - {transaction_link: t10, transaction_type_code: "10"}
+
+  - name: transactions_keep_dates_from_2021_to_the_day_of_the_data_dump
+    model: int_iati_transactions
+    description: >
+      The window runs from 2021-01-01 to the day the data dump was taken,
+      both included, whatever the time of the dump.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: ref('int_iati_activities')
+        rows:
+          - {prefix: p, iati_identifier: A, activity_link: a}
+      - input: source('iati', 'raw_tables_transaction')
+        rows:
+          - {_link: t1, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2020-12-31", value: "1"}
+          - {_link: t2, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2021-01-01", value: "1"}
+          - {_link: t3, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2026-12-02", value: "1"}
+          - {_link: t4, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2026-12-03", value: "1"}
+      - input: source('iati', 'raw_tables_metadata')
+        rows:
+          - {data_dump_updated_at: "2026-12-02 00:03:51"}
+      - input: source('iati', 'raw_tables_transaction_aidtype')
+        rows: []
+      - input: source('iati', 'raw_tables_relatedactivity')
+        rows: []
+    expect:
+      rows:
+        - {transaction_link: t2, transaction_date: "2021-01-01"}
+        - {transaction_link: t3, transaction_date: "2026-12-02"}
+
+  - name: transactions_take_codes_from_the_activity_when_they_give_none
+    model: int_iati_transactions
+    description: >
+      Currency, flow type and finance type come from the transaction, else
+      from its activity's defaults, and stay null when neither gives one. An
+      empty string gives none. Every value is kept as reported, zeros and
+      negatives included, and the provider and recipient pass through.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: ref('int_iati_activities')
+        rows:
+          - {prefix: p, iati_identifier: A, activity_link: a, reporting_org_ref: XM-P, default_currency: EUR, default_flow_type_code: "10", default_finance_type_code: "110"}
+          - {prefix: p, iati_identifier: B, activity_link: b, reporting_org_ref: XM-P, default_currency: null, default_flow_type_code: null, default_finance_type_code: null}
+      - input: source('iati', 'raw_tables_transaction')
+        rows:
+          - _link: t1
+            _link_activity: a
+            prefix: p
+            transactiontype_code: "3"
+            transactiondate_isodate: "2024-01-01"
+            value: "-1.5"
+            value_currency: USD
+            value_valuedate: "2024-01-02"
+            flowtype_code: "20"
+            financetype_code: "421"
+            providerorg_ref: XM-DAC-1
+            providerorg_narrative: Provider
+            recipientcountry_code: KE
+            recipientregion_code: "298"
+            recipientregion_vocabulary: ""
+          - _link: t2
+            _link_activity: a
+            prefix: p
+            transactiontype_code: "3"
+            transactiondate_isodate: "2024-01-01"
+            value: "0"
+            value_currency: ""
+            value_valuedate: ""
+            flowtype_code: ""
+            financetype_code: ""
+            providerorg_ref: ""
+            providerorg_narrative: ""
+            recipientcountry_code: ""
+            recipientregion_code: ""
+            recipientregion_vocabulary: ""
+          - {_link: t3, _link_activity: b, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "2"}
+      - input: source('iati', 'raw_tables_metadata')
+        rows:
+          - {data_dump_updated_at: "2026-12-02 15:03:51"}
+      - input: source('iati', 'raw_tables_transaction_aidtype')
+        rows: []
+      - input: source('iati', 'raw_tables_relatedactivity')
+        rows: []
+    expect:
+      rows:
+        - transaction_link: t1
+          activity_link: a
+          prefix: p
+          iati_identifier: A
+          reporting_org_ref: XM-P
+          transaction_type_code: "3"
+          transaction_date: "2024-01-01"
+          value: -1.5
+          currency: USD
+          value_date: "2024-01-02"
+          flow_type_code: "20"
+          finance_type_code: "421"
+          aid_type_code: null
+          provider_org_ref: XM-DAC-1
+          provider_org_has_narrative: true
+          recipient_country_code: KE
+          recipient_region_code: "298"
+          recipient_region_vocabulary: null
+        - transaction_link: t2
+          activity_link: a
+          prefix: p
+          iati_identifier: A
+          reporting_org_ref: XM-P
+          transaction_type_code: "3"
+          transaction_date: "2024-01-01"
+          value: 0
+          currency: EUR
+          value_date: null
+          flow_type_code: "10"
+          finance_type_code: "110"
+          aid_type_code: null
+          provider_org_ref: null
+          provider_org_has_narrative: false
+          recipient_country_code: null
+          recipient_region_code: null
+          recipient_region_vocabulary: null
+        - transaction_link: t3
+          activity_link: b
+          prefix: p
+          iati_identifier: B
+          reporting_org_ref: XM-P
+          transaction_type_code: "3"
+          transaction_date: "2024-01-01"
+          value: 2
+          currency: null
+          value_date: null
+          flow_type_code: null
+          finance_type_code: null
+          aid_type_code: null
+          provider_org_ref: null
+          provider_org_has_narrative: false
+          recipient_country_code: null
+          recipient_region_code: null
+          recipient_region_vocabulary: null
+
+  - name: transactions_take_a_vocabulary_1_aid_type_else_the_activitys_default
+    model: int_iati_transactions
+    description: >
+      A transaction's own aid type is read in vocabulary 1, which a blank
+      vocabulary means too. With no vocabulary 1 aid type of its own, it takes
+      its activity's default.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: ref('int_iati_activities')
+        rows:
+          - {prefix: p, iati_identifier: A, activity_link: a, default_aid_type_code: C01}
+      - input: source('iati', 'raw_tables_transaction')
+        rows:
+          - {_link: t1, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t2, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t3, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: t4, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+      - input: source('iati', 'raw_tables_metadata')
+        rows:
+          - {data_dump_updated_at: "2026-12-02 15:03:51"}
+      - input: source('iati', 'raw_tables_transaction_aidtype')
+        rows:
+          - {_link_transaction: t1, vocabulary: "1", code: A02}
+          - {_link_transaction: t1, vocabulary: "2", code: "1"}
+          - {_link_transaction: t2, vocabulary: "", code: B02}
+          - {_link_transaction: t3, vocabulary: "2", code: "1"}
+      - input: source('iati', 'raw_tables_relatedactivity')
+        rows: []
+    expect:
+      rows:
+        - {transaction_link: t1, aid_type_code: A02}
+        - {transaction_link: t2, aid_type_code: B02}
+        - {transaction_link: t3, aid_type_code: C01}
+        - {transaction_link: t4, aid_type_code: C01}
+
+  - name: transactions_drop_a_parents_type_that_its_child_reports
+    model: int_iati_transactions
+    description: >
+      A link counts whether the parent declares it (type 2) or the child
+      (type 1). The parent's transactions of a type its child reports are
+      dropped, and its other types kept. A related activity of another
+      relation type is no child.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: ref('int_iati_activities')
+        rows:
+          - {prefix: p, iati_identifier: P1, activity_link: p1}
+          - {prefix: p, iati_identifier: C1, activity_link: c1}
+          - {prefix: p, iati_identifier: P2, activity_link: p2}
+          - {prefix: p, iati_identifier: C2, activity_link: c2}
+          - {prefix: p, iati_identifier: P3, activity_link: p3}
+          - {prefix: p, iati_identifier: C3, activity_link: c3}
+      - input: source('iati', 'raw_tables_transaction')
+        rows:
+          - {_link: p1-3, _link_activity: p1, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: p1-4, _link_activity: p1, prefix: p, transactiontype_code: "4", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: c1-3, _link_activity: c1, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: p2-3, _link_activity: p2, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: c2-3, _link_activity: c2, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: p3-3, _link_activity: p3, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: c3-3, _link_activity: c3, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+      - input: source('iati', 'raw_tables_metadata')
+        rows:
+          - {data_dump_updated_at: "2026-12-02 15:03:51"}
+      - input: source('iati', 'raw_tables_transaction_aidtype')
+        rows: []
+      - input: source('iati', 'raw_tables_relatedactivity')
+        rows:
+          - {_link_activity: p1, ref: C1, type: "2"}
+          - {_link_activity: c2, ref: P2, type: "1"}
+          - {_link_activity: p3, ref: C3, type: "3"}
+    expect:
+      rows:
+        - {transaction_link: p1-4}
+        - {transaction_link: c1-3}
+        - {transaction_link: c2-3}
+        - {transaction_link: p3-3}
+        - {transaction_link: c3-3}
+
+  - name: transactions_drop_the_type_from_each_parent_of_a_child
+    model: int_iati_transactions
+    description: >
+      A child with two parents drops the type it reports from both, and a link
+      declared on both sides counts once.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: ref('int_iati_activities')
+        rows:
+          - {prefix: p, iati_identifier: P1, activity_link: p1}
+          - {prefix: p, iati_identifier: P2, activity_link: p2}
+          - {prefix: p, iati_identifier: C, activity_link: c}
+      - input: source('iati', 'raw_tables_transaction')
+        rows:
+          - {_link: p1-3, _link_activity: p1, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: p2-3, _link_activity: p2, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: c-3, _link_activity: c, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+      - input: source('iati', 'raw_tables_metadata')
+        rows:
+          - {data_dump_updated_at: "2026-12-02 15:03:51"}
+      - input: source('iati', 'raw_tables_transaction_aidtype')
+        rows: []
+      - input: source('iati', 'raw_tables_relatedactivity')
+        rows:
+          - {_link_activity: p1, ref: C, type: "2"}
+          - {_link_activity: c, ref: P1, type: "1"}
+          - {_link_activity: c, ref: P2, type: "1"}
+    expect:
+      rows:
+        - {transaction_link: c-3}
+
+  - name: transactions_judge_a_parent_on_its_childs_transactions_in_scope_before_the_rule
+    model: int_iati_transactions
+    description: >
+      A child's transactions count when they are of a kept type and in the
+      window, and before the rule is applied to the child, so a chain keeps a
+      type only at its foot.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+      - input: ref('int_iati_activities')
+        rows:
+          - {prefix: p, iati_identifier: P, activity_link: p}
+          - {prefix: p, iati_identifier: C, activity_link: c}
+          - {prefix: p, iati_identifier: G, activity_link: g}
+          - {prefix: p, iati_identifier: Q, activity_link: q}
+          - {prefix: p, iati_identifier: D, activity_link: d}
+      - input: source('iati', 'raw_tables_transaction')
+        rows:
+          - {_link: p-3, _link_activity: p, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: c-3, _link_activity: c, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: g-3, _link_activity: g, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: q-3, _link_activity: q, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: q-2, _link_activity: q, prefix: p, transactiontype_code: "2", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: d-3, _link_activity: d, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2020-01-01", value: "1"}
+          - {_link: d-11, _link_activity: d, prefix: p, transactiontype_code: "11", transactiondate_isodate: "2024-01-01", value: "1"}
+      - input: source('iati', 'raw_tables_metadata')
+        rows:
+          - {data_dump_updated_at: "2026-12-02 15:03:51"}
+      - input: source('iati', 'raw_tables_transaction_aidtype')
+        rows: []
+      - input: source('iati', 'raw_tables_relatedactivity')
+        rows:
+          - {_link_activity: p, ref: C, type: "2"}
+          - {_link_activity: c, ref: G, type: "2"}
+          - {_link_activity: q, ref: D, type: "2"}
+    expect:
+      rows:
+        - {transaction_link: g-3}
+        - {transaction_link: q-3}
+        - {transaction_link: q-2}
+
+  - name: transactions_ignore_links_to_other_publishers_discarded_copies_and_self
+    model: int_iati_transactions
+    description: >
+      Both ends of a link sit in the same publisher, the declaring end is the
+      copy of the activity kept, and an activity naming itself is not its own
+      child.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p}
+          - {prefix: q}
+      - input: ref('int_iati_activities')
+        rows:
+          - {prefix: p, iati_identifier: A, activity_link: a}
+          - {prefix: q, iati_identifier: B, activity_link: b}
+          - {prefix: p, iati_identifier: S, activity_link: s}
+          - {prefix: p, iati_identifier: P, activity_link: p}
+          - {prefix: p, iati_identifier: C, activity_link: c}
+      - input: source('iati', 'raw_tables_transaction')
+        rows:
+          - {_link: a-3, _link_activity: a, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: b-3, _link_activity: b, prefix: q, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: s-3, _link_activity: s, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: p-3, _link_activity: p, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+          - {_link: c-3, _link_activity: c, prefix: p, transactiontype_code: "3", transactiondate_isodate: "2024-01-01", value: "1"}
+      - input: source('iati', 'raw_tables_metadata')
+        rows:
+          - {data_dump_updated_at: "2026-12-02 15:03:51"}
+      - input: source('iati', 'raw_tables_transaction_aidtype')
+        rows: []
+      - input: source('iati', 'raw_tables_relatedactivity')
+        rows:
+          - {_link_activity: a, ref: B, type: "2"}
+          - {_link_activity: s, ref: S, type: "2"}
+          - {_link_activity: p-discarded, ref: C, type: "2"}
+    expect:
+      rows:
+        - {transaction_link: a-3}
+        - {transaction_link: b-3}
+        - {transaction_link: s-3}
+        - {transaction_link: p-3}
+        - {transaction_link: c-3}
+
+  - name: split_takes_the_transactions_own_sector_in_vocabulary_1_else_2
+    model: int_iati_transactions_split
+    description: >
+      A transaction's own sector is read in vocabulary 1, which a blank
+      vocabulary means too, else in vocabulary 2, and other vocabularies are
+      ignored. Its own sector wins over its activity's.
+    given:
+      - input: ref('int_iati_activities')
+        rows:
+          - {activity_link: a}
+      - input: ref('int_iati_transactions')
+        rows:
+          - {transaction_link: t1, activity_link: a, value: 8}
+          - {transaction_link: t2, activity_link: a, value: 8}
+          - {transaction_link: t3, activity_link: a, value: 8}
+      - input: source('iati', 'raw_tables_transaction_sector')
+        rows:
+          - {_link_transaction: t1, vocabulary: "1", code: "11110"}
+          - {_link_transaction: t1, vocabulary: "2", code: "111"}
+          - {_link_transaction: t2, vocabulary: "", code: "12220"}
+          - {_link_transaction: t3, vocabulary: "2", code: "151"}
+          - {_link_transaction: t3, vocabulary: "99", code: X}
+      - input: source('iati', 'raw_tables_sector')
+        rows:
+          - {_link_activity: a, vocabulary: "1", code: "31120", percentage: "100"}
+      - input: source('iati', 'raw_tables_recipientcountry')
+        rows: []
+      - input: source('iati', 'raw_tables_recipientregion')
+        rows: []
+    expect:
+      rows:
+        - {transaction_link: t1, sector_vocabulary: "1", sector_code: "11110", value: 8}
+        - {transaction_link: t2, sector_vocabulary: "1", sector_code: "12220", value: 8}
+        - {transaction_link: t3, sector_vocabulary: "2", sector_code: "151", value: 8}
+
+  - name: split_gives_no_sector_to_a_transaction_with_several_in_one_vocabulary
+    model: int_iati_transactions_split
+    description: >
+      A transaction gives one sector per vocabulary, so several in the chosen
+      vocabulary leave it with no sector, even when another vocabulary or its
+      activity gives one. A sector repeated is one sector.
+    given:
+      - input: ref('int_iati_activities')
+        rows:
+          - {activity_link: a}
+      - input: ref('int_iati_transactions')
+        rows:
+          - {transaction_link: t1, activity_link: a, value: 8}
+          - {transaction_link: t2, activity_link: a, value: 8}
+      - input: source('iati', 'raw_tables_transaction_sector')
+        rows:
+          - {_link_transaction: t1, vocabulary: "1", code: "11110"}
+          - {_link_transaction: t1, vocabulary: "1", code: "12220"}
+          - {_link_transaction: t1, vocabulary: "2", code: "111"}
+          - {_link_transaction: t2, vocabulary: "1", code: "11110"}
+          - {_link_transaction: t2, vocabulary: "1", code: "11110"}
+      - input: source('iati', 'raw_tables_sector')
+        rows:
+          - {_link_activity: a, vocabulary: "1", code: "31120", percentage: "100"}
+      - input: source('iati', 'raw_tables_recipientcountry')
+        rows: []
+      - input: source('iati', 'raw_tables_recipientregion')
+        rows: []
+    expect:
+      rows:
+        - {transaction_link: t1, sector_vocabulary: null, sector_code: null, value: 8}
+        - {transaction_link: t2, sector_vocabulary: "1", sector_code: "11110", value: 8}
+
+  - name: split_takes_the_activitys_sectors_in_vocabulary_1_else_2
+    model: int_iati_transactions_split
+    description: >
+      A transaction with no sector of its own in vocabulary 1 or 2 takes its
+      activity's sectors in vocabulary 1, which a blank vocabulary means too,
+      else in vocabulary 2.
+    given:
+      - input: ref('int_iati_activities')
+        rows:
+          - {activity_link: a1}
+          - {activity_link: a2}
+      - input: ref('int_iati_transactions')
+        rows:
+          - {transaction_link: t1, activity_link: a1, value: 8}
+          - {transaction_link: t2, activity_link: a2, value: 8}
+      - input: source('iati', 'raw_tables_transaction_sector')
+        rows:
+          - {_link_transaction: t1, vocabulary: "99", code: X}
+      - input: source('iati', 'raw_tables_sector')
+        rows:
+          - {_link_activity: a1, vocabulary: "", code: "11110", percentage: "50"}
+          - {_link_activity: a1, vocabulary: "1", code: "12220", percentage: "50"}
+          - {_link_activity: a1, vocabulary: "2", code: "111", percentage: "100"}
+          - {_link_activity: a2, vocabulary: "2", code: "151", percentage: "100"}
+          - {_link_activity: a2, vocabulary: "99", code: X, percentage: "100"}
+      - input: source('iati', 'raw_tables_recipientcountry')
+        rows: []
+      - input: source('iati', 'raw_tables_recipientregion')
+        rows: []
+    expect:
+      rows:
+        - {transaction_link: t1, sector_vocabulary: "1", sector_code: "11110", value: 4}
+        - {transaction_link: t1, sector_vocabulary: "1", sector_code: "12220", value: 4}
+        - {transaction_link: t2, sector_vocabulary: "2", sector_code: "151", value: 8}
+
+  - name: split_rescales_percentages_counting_a_missing_one_as_100_and_dropping_0
+    model: int_iati_transactions_split
+    description: >
+      A missing percentage counts as 100 and a 0% row is dropped, before the
+      vocabulary is chosen. The rest are rescaled to sum to 100, within sectors
+      and within recipients, countries and regions together. Rows repeating a
+      sector or recipient add together.
+    given:
+      - input: ref('int_iati_activities')
+        rows:
+          - {activity_link: a1}
+          - {activity_link: a2}
+      - input: ref('int_iati_transactions')
+        rows:
+          - {transaction_link: t1, activity_link: a1, value: 8}
+          - {transaction_link: t2, activity_link: a2, value: 8}
+      - input: source('iati', 'raw_tables_transaction_sector')
+        rows: []
+      - input: source('iati', 'raw_tables_sector')
+        rows:
+          - {_link_activity: a1, vocabulary: "1", code: "11110", percentage: "60"}
+          - {_link_activity: a1, vocabulary: "1", code: "12220", percentage: "20"}
+          - {_link_activity: a1, vocabulary: "1", code: "31120", percentage: "0"}
+          - {_link_activity: a2, vocabulary: "1", code: "11110", percentage: "0"}
+          - {_link_activity: a2, vocabulary: "2", code: "111", percentage: ""}
+          - {_link_activity: a2, vocabulary: "2", code: "151", percentage: "50"}
+          - {_link_activity: a2, vocabulary: "2", code: "151", percentage: "50"}
+      - input: source('iati', 'raw_tables_recipientcountry')
+        rows:
+          - {_link_activity: a1, code: KE, percentage: null}
+          - {_link_activity: a1, code: TZ, percentage: "0"}
+      - input: source('iati', 'raw_tables_recipientregion')
+        rows:
+          - {_link_activity: a1, vocabulary: "1", code: "298", percentage: "100"}
+    expect:
+      rows:
+        - {transaction_link: t1, sector_code: "11110", recipient_country_code: KE, recipient_region_code: null, value: 3}
+        - {transaction_link: t1, sector_code: "11110", recipient_country_code: null, recipient_region_code: "298", value: 3}
+        - {transaction_link: t1, sector_code: "12220", recipient_country_code: KE, recipient_region_code: null, value: 1}
+        - {transaction_link: t1, sector_code: "12220", recipient_country_code: null, recipient_region_code: "298", value: 1}
+        - {transaction_link: t2, sector_code: "111", recipient_country_code: null, recipient_region_code: null, value: 4}
+        - {transaction_link: t2, sector_code: "151", recipient_country_code: null, recipient_region_code: null, value: 4}
+
+  - name: split_takes_the_transactions_own_country_or_vocabulary_1_region
+    model: int_iati_transactions_split
+    description: >
+      A transaction's own country, or its region in vocabulary 1, which a blank
+      vocabulary means too, wins over its activity's recipients. A transaction
+      naming only a region in another vocabulary has no recipient and does not
+      take its activity's.
+    given:
+      - input: ref('int_iati_activities')
+        rows:
+          - {activity_link: a}
+      - input: ref('int_iati_transactions')
+        rows:
+          - {transaction_link: t1, activity_link: a, value: 8, recipient_country_code: KE}
+          - {transaction_link: t2, activity_link: a, value: 8, recipient_region_code: "298", recipient_region_vocabulary: "1"}
+          - {transaction_link: t3, activity_link: a, value: 8, recipient_region_code: "289", recipient_region_vocabulary: null}
+          - {transaction_link: t4, activity_link: a, value: 8, recipient_region_code: X, recipient_region_vocabulary: "99"}
+      - input: source('iati', 'raw_tables_transaction_sector')
+        rows: []
+      - input: source('iati', 'raw_tables_sector')
+        rows: []
+      - input: source('iati', 'raw_tables_recipientcountry')
+        rows:
+          - {_link_activity: a, code: TZ, percentage: "100"}
+      - input: source('iati', 'raw_tables_recipientregion')
+        rows: []
+    expect:
+      rows:
+        - {transaction_link: t1, recipient_country_code: KE, recipient_region_code: null, value: 8}
+        - {transaction_link: t2, recipient_country_code: null, recipient_region_code: "298", value: 8}
+        - {transaction_link: t3, recipient_country_code: null, recipient_region_code: "289", value: 8}
+        - {transaction_link: t4, recipient_country_code: null, recipient_region_code: null, value: 8}
+
+  - name: split_takes_the_activitys_countries_and_vocabulary_1_regions
+    model: int_iati_transactions_split
+    description: >
+      A transaction naming no recipient takes its activity's countries and its
+      regions in vocabulary 1, which a blank vocabulary means too. Regions in
+      other vocabularies are ignored.
+    given:
+      - input: ref('int_iati_activities')
+        rows:
+          - {activity_link: a}
+      - input: ref('int_iati_transactions')
+        rows:
+          - {transaction_link: t1, activity_link: a, value: 8}
+      - input: source('iati', 'raw_tables_transaction_sector')
+        rows: []
+      - input: source('iati', 'raw_tables_sector')
+        rows: []
+      - input: source('iati', 'raw_tables_recipientcountry')
+        rows:
+          - {_link_activity: a, code: KE, percentage: "50"}
+      - input: source('iati', 'raw_tables_recipientregion')
+        rows:
+          - {_link_activity: a, vocabulary: "", code: "298", percentage: "25"}
+          - {_link_activity: a, vocabulary: "1", code: "289", percentage: "25"}
+          - {_link_activity: a, vocabulary: "2", code: "1027", percentage: "100"}
+    expect:
+      rows:
+        - {transaction_link: t1, recipient_country_code: KE, recipient_region_code: null, value: 4}
+        - {transaction_link: t1, recipient_country_code: null, recipient_region_code: "298", value: 2}
+        - {transaction_link: t1, recipient_country_code: null, recipient_region_code: "289", value: 2}
+
+  - name: split_keeps_a_transaction_with_no_sector_or_recipient_whole
+    model: int_iati_transactions_split
+    description: >
+      A transaction with no sector and no recipient, of its own or its
+      activity's, gives one piece with its whole value and its other columns
+      as they were.
+    given:
+      - input: ref('int_iati_activities')
+        rows:
+          - {activity_link: a}
+      - input: ref('int_iati_transactions')
+        rows:
+          - transaction_link: t1
+            activity_link: a
+            prefix: p
+            iati_identifier: A
+            reporting_org_ref: XM-P
+            transaction_type_code: "3"
+            transaction_date: "2024-01-01"
+            value: -8
+            currency: EUR
+            value_date: "2024-01-02"
+            flow_type_code: "10"
+            finance_type_code: "110"
+            aid_type_code: C01
+            provider_org_ref: XM-Q
+            provider_org_has_narrative: true
+      - input: source('iati', 'raw_tables_transaction_sector')
+        rows: []
+      - input: source('iati', 'raw_tables_sector')
+        rows: []
+      - input: source('iati', 'raw_tables_recipientcountry')
+        rows: []
+      - input: source('iati', 'raw_tables_recipientregion')
+        rows: []
+    expect:
+      rows:
+        - transaction_link: t1
+          activity_link: a
+          prefix: p
+          iati_identifier: A
+          reporting_org_ref: XM-P
+          transaction_type_code: "3"
+          transaction_date: "2024-01-01"
+          value: -8
+          currency: EUR
+          value_date: "2024-01-02"
+          flow_type_code: "10"
+          finance_type_code: "110"
+          aid_type_code: C01
+          provider_org_ref: XM-Q
+          provider_org_has_narrative: true
+          sector_vocabulary: null
+          sector_code: null
+          recipient_country_code: null
+          recipient_region_code: null

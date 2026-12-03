@@ -1,0 +1,205 @@
+version: 2
+
+models:
+  - name: int_iati_activities
+    description: >
+      The activities of the IATI publishers the DFO holds, one copy of each
+      activity a publisher reports as its own, with the codes its transactions
+      take when they give none.
+    config:
+      contract: {enforced: true}
+      materialized: table
+    columns:
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher
+      - name: iati_identifier
+        data_type: string
+        description: The activity's IATI identifier, unique within the publisher
+        data_tests:
+          - not_null
+      - name: activity_link
+        data_type: string
+        description: Identifier of the copy of the activity kept
+      - name: reporting_org_ref
+        data_type: string
+        description: >
+          Organisation identifier of the reporting organisation, which can
+          differ from the publisher's
+      - name: default_currency
+        data_type: string
+        description: ISO 4217 code of the currency of values given without one
+      - name: default_flow_type_code
+        data_type: string
+        description: OECD DAC flow type of transactions given without one
+      - name: default_finance_type_code
+        data_type: string
+        description: OECD DAC finance type of transactions given without one
+      - name: default_aid_type_code
+        data_type: string
+        description: >
+          OECD DAC type of aid of transactions given without one, null when the
+          activity gives none or several
+
+  - name: int_iati_transactions
+    description: >
+      Outgoing commitments, disbursements, expenditure, reimbursements,
+      purchases of equity and credit guarantees in the IATI publishers' own
+      activities, dated from 2021 to the day of the data dump, in the
+      currency they were reported in. Where an activity's child reports a
+      type of transaction, the activity's own transactions of that type are
+      left out, since the child's repeat them.
+    config:
+      contract: {enforced: true}
+      materialized: table
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          arguments:
+            min_value: 1
+      - unique:
+          name: one_row_per_iati_transaction
+          description: >
+            The grain: one row per transaction, which a join to the activities
+            or the aid types could repeat.
+          column_name: transaction_link
+    columns:
+      - name: transaction_link
+        data_type: string
+        description: Identifier of the transaction, unique across IATI Tables
+      - name: activity_link
+        data_type: string
+        description: Identifier of the copy of the activity the transaction belongs to
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher
+      - name: iati_identifier
+        data_type: string
+        description: The IATI identifier of the transaction's activity
+      - name: reporting_org_ref
+        data_type: string
+        description: Organisation identifier of the activity's reporting organisation
+      - name: transaction_type_code
+        data_type: string
+        description: IATI transaction type, e.g. 3 for a disbursement
+      - name: transaction_date
+        data_type: date
+        description: Date of the transaction
+      - name: value
+        data_type: &double "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
+        description: >
+          Amount of the transaction in its currency, as reported, including
+          zeros and negative values
+      - name: currency
+        data_type: string
+        description: ISO 4217 code of the value's currency
+      - name: value_date
+        data_type: date
+        description: Date to convert the value at
+      - name: flow_type_code
+        data_type: string
+        description: OECD DAC flow type, null when neither the transaction nor its activity gives one
+      - name: finance_type_code
+        data_type: string
+        description: >
+          OECD DAC finance type, null when neither the transaction nor its
+          activity gives one
+      - name: aid_type_code
+        data_type: string
+        description: >
+          OECD DAC type of aid, null when neither the transaction nor its
+          activity gives one
+      - name: provider_org_ref
+        data_type: string
+        description: Organisation identifier of the organisation providing the funds
+      - name: provider_org_has_narrative
+        data_type: boolean
+        description: Whether the transaction names the organisation providing the funds
+      - name: recipient_country_code
+        data_type: string
+        description: ISO 3166-1 alpha-2 code of the transaction's recipient country
+      - name: recipient_region_code
+        data_type: string
+        description: Code of the transaction's recipient region, in its vocabulary
+      - name: recipient_region_vocabulary
+        data_type: string
+        description: >
+          Vocabulary of the recipient region, 1 for OECD DAC regions. A null
+          with a region given means 1 too.
+
+  - name: int_iati_transactions_split
+    description: >
+      The IATI transactions split by sector and recipient, each piece carrying
+      its share of the transaction's value. A transaction with no sector or no
+      recipient gives a piece with no sector or no recipient, so the pieces of
+      a transaction add back to its value.
+    config:
+      contract: {enforced: true}
+      materialized: table
+    columns:
+      - name: transaction_link
+        data_type: string
+        description: Identifier of the transaction the piece is part of
+      - name: activity_link
+        data_type: string
+        description: Identifier of the copy of the activity the transaction belongs to
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher
+      - name: iati_identifier
+        data_type: string
+        description: The IATI identifier of the transaction's activity
+      - name: reporting_org_ref
+        data_type: string
+        description: Organisation identifier of the activity's reporting organisation
+      - name: transaction_type_code
+        data_type: string
+        description: IATI transaction type, e.g. 3 for a disbursement
+      - name: transaction_date
+        data_type: date
+        description: Date of the transaction
+      - name: value
+        data_type: *double
+        description: >
+          The piece's share of the transaction's amount, in its currency,
+          unrounded
+      - name: currency
+        data_type: string
+        description: ISO 4217 code of the value's currency
+      - name: value_date
+        data_type: date
+        description: Date to convert the value at
+      - name: flow_type_code
+        data_type: string
+        description: OECD DAC flow type, null when neither the transaction nor its activity gives one
+      - name: finance_type_code
+        data_type: string
+        description: >
+          OECD DAC finance type, null when neither the transaction nor its
+          activity gives one
+      - name: aid_type_code
+        data_type: string
+        description: >
+          OECD DAC type of aid, null when neither the transaction nor its
+          activity gives one
+      - name: provider_org_ref
+        data_type: string
+        description: Organisation identifier of the organisation providing the funds
+      - name: provider_org_has_narrative
+        data_type: boolean
+        description: Whether the transaction names the organisation providing the funds
+      - name: sector_vocabulary
+        data_type: string
+        description: >
+          Sector vocabulary, 1 for OECD DAC 5-digit purpose codes and 2 for
+          3-digit DAC sectors, null when the piece has no sector
+      - name: sector_code
+        data_type: string
+        description: Sector, in its vocabulary, null when the transaction has no single sector
+      - name: recipient_country_code
+        data_type: string
+        description: ISO 3166-1 alpha-2 code of the recipient country
+      - name: recipient_region_code
+        data_type: string
+        description: >
+          OECD DAC code of the recipient region, null when the recipient is a
+          country or there is none
