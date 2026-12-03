@@ -29,7 +29,6 @@ TABLES = (
     "metadata",
     "activity",
     "transaction",
-    "transaction_breakdown",
     "sector",
     "recipientcountry",
     "recipientregion",
