@@ -61,6 +61,7 @@ def fetch_dac_crs(directory: UPath, observation: Observation) -> FetchedRelease:
 
 
 oecd_dac_crs_landing = build_landing_asset(
+    name="oecd_dac_crs",
     group="oecd_dac_crs",
     source=oecd_dac_crs_source,
     dataset="dac_crs",

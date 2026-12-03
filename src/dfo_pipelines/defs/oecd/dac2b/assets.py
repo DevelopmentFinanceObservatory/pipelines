@@ -62,6 +62,7 @@ def fetch_dac2b(directory: UPath, observation: Observation) -> FetchedRelease:
 
 
 oecd_dac2b_landing = build_landing_asset(
+    name="oecd_dac2b",
     group="oecd_dac2b",
     source=oecd_dac2b_source,
     dataset="dac2b",

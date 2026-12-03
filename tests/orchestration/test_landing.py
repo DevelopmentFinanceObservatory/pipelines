@@ -88,9 +88,11 @@ def build_example(
     *,
     files: tuple[str, ...] = ("things.parquet",),
     source: dg.SourceAsset = example_source,
+    name: str = "example",
     **kwargs,
 ) -> dg.AssetsDefinition:
     return build_landing_asset(
+        name=name,
         group="example",
         source=source,
         dataset="things",
@@ -512,27 +514,12 @@ def test_build_landing_asset_defines_the_asset_downstream_of_its_source() -> Non
     assert asset.op.retry_policy is None
 
 
-def test_build_landing_asset_is_named_after_its_source() -> None:
-    """Test the asset takes its name from the source's key"""
-
-    @dg.observable_source_asset(name="other_things_source", group_name="example")
-    def other_source() -> dg.ObserveResult:
-        return dg.ObserveResult(data_version=dg.DataVersion("v1"))
-
-    asset = build_example(fetch_rows(1), source=other_source)
+def test_build_landing_asset_is_named_after_its_name() -> None:
+    """Test the asset takes its name from `name`, apart from its group"""
+    asset = build_example(fetch_rows(1), name="other_things")
 
     assert asset.key == dg.AssetKey("other_things_landing")
-
-
-def test_build_landing_asset_refuses_a_source_not_named_source() -> None:
-    """Test a source key without the `_source` suffix is refused, naming the key"""
-
-    @dg.observable_source_asset(name="example_feed", group_name="example")
-    def feed() -> dg.ObserveResult:
-        return dg.ObserveResult(data_version=dg.DataVersion("v1"))
-
-    with pytest.raises(ValueError, match="example_feed"):
-        build_example(fetch_rows(1), source=feed)
+    assert asset.specs_by_key[asset.key].group_name == "example"
 
 
 def test_build_landing_asset_refuses_declared_files_sharing_a_stem() -> None:

@@ -47,6 +47,7 @@ def fetch_iati_tables(directory: UPath, observation: Observation) -> FetchedRele
 
 
 iati_tables_landing = build_landing_asset(
+    name="iati_tables",
     group="iati",
     source=iati_tables_source,
     dataset="tables",
@@ -96,6 +97,7 @@ def fetch_iati_bulk_data(directory: UPath, observation: Observation) -> FetchedR
 
 
 iati_bulk_data_landing = build_landing_asset(
+    name="iati_bulk_data",
     group="iati",
     source=iati_bulk_data_source,
     dataset="bulk_data",
