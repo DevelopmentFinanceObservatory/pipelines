@@ -1,7 +1,4 @@
--- A transaction naming no provider at all, by identifier or by name, is the
--- reporting organisation's own money. One named only by narrative, or by an
--- identifier the DFO holds no node for, is minted as the publisher's unresolved
--- party.
+-- A blank provider is the reporting organisation's own money.
 with organisations as (
     select
         code as iati_organisation_code,

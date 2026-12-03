@@ -46,6 +46,15 @@ models:
                 'dcid:DACRecipientUnallocatedByCountry'
               )
       - unique:
+          name: one_entity_per_iati_organization_code
+          description: >
+            An IATI organisation identifier identifies one entity across the
+            lists it spans, so int_iati_transactions_resolved can join on the
+            code alone without fanning the row out.
+          column_name: code
+          config:
+            where: "property = 'iatiOrganizationCode'"
+      - unique:
           name: one_entity_per_wb_economy_code
           description: >
             A World Bank economy code identifies one debtor across the
