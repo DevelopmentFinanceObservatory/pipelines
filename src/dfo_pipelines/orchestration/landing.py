@@ -156,6 +156,7 @@ def _release_date_metadata(
 
 def build_landing_asset(
     *,
+    name: str,
     group: str,
     source: dg.SourceAsset,
     dataset: str,
@@ -165,7 +166,7 @@ def build_landing_asset(
     checks: Mapping[str, Callable[[UPath], bool]] = MappingProxyType({}),
     retry_policy: dg.RetryPolicy | None = None,
 ) -> dg.AssetsDefinition:
-    """The `<group>_landing` asset writing a source's files to its landing directory
+    """The `<name>_landing` asset writing a source's files to its landing directory
 
     A blocking `files_not_empty` check passes when every declared file is not
     empty: a parquet file has rows, a CSV file has rows after its header, an MCF
@@ -179,7 +180,8 @@ def build_landing_asset(
     ID, with the extraction metadata written last.
 
     Args:
-        group: Group of the source, naming the asset `<group>_landing`.
+        name: Names the asset `<name>_landing`.
+        group: Group of the source, and the directory its landing path starts with.
         source: The observable source asset the landing depends on.
         dataset: Directory under the group the files are written to.
         title: Name of the source in the description and logs, such as "OECD DAC1".
@@ -194,7 +196,7 @@ def build_landing_asset(
     Raises:
         ValueError: If two declared files share a stem, which names their row count.
     """
-    name = f"{group}_landing"
+    asset_name = f"{name}_landing"
     stems = [PurePosixPath(file).stem for file in files]
     if shared := sorted(stem for stem, count in Counter(stems).items() if count > 1):
         raise ValueError(f"Declared files share the stems {shared}; give each its own")
@@ -205,14 +207,14 @@ def build_landing_asset(
     }
 
     @dg.asset(
-        name=name,
+        name=asset_name,
         description=f"{title} download and its metadata",
         deps=[source],
         group_name=group,
         kinds={"file", *file_kinds},
         automation_condition=EAGER_WHEN_CHECKS_PASS,
         check_specs=[
-            dg.AssetCheckSpec(name=check_name, asset=name, blocking=True)
+            dg.AssetCheckSpec(name=check_name, asset=asset_name, blocking=True)
             for check_name in (["files_not_empty"] if files else []) + list(checks)
         ],
         retry_policy=retry_policy,

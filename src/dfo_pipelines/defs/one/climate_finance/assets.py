@@ -106,6 +106,7 @@ def fetch_climate_finance(directory: UPath, observation: Observation) -> Fetched
 
 
 one_climate_finance_landing = build_landing_asset(
+    name="one_climate_finance",
     group="one_climate_finance",
     source=one_climate_finance_source,
     dataset="climate_finance",

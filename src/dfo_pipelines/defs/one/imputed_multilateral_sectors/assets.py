@@ -372,6 +372,7 @@ def fetch_imputed_multilateral_sectors(
 
 
 one_imputed_multilateral_sectors_landing = build_landing_asset(
+    name="one_imputed_multilateral_sectors",
     group="one_imputed_multilateral_sectors",
     source=one_imputed_multilateral_sectors_source,
     dataset="imputed_multilateral_sectors",

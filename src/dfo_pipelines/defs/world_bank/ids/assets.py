@@ -167,6 +167,7 @@ def fetch_ids(directory: UPath, observation: Observation) -> FetchedRelease:
 
 
 world_bank_ids_landing = build_landing_asset(
+    name="world_bank_ids",
     group="world_bank_ids",
     source=world_bank_ids_source,
     dataset="ids",

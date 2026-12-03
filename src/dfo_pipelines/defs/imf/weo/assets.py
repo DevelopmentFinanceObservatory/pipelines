@@ -67,6 +67,7 @@ def fetch_weo(directory: UPath, observation: Observation) -> FetchedRelease:
 
 
 imf_weo_landing = build_landing_asset(
+    name="imf_weo",
     group="imf_weo",
     source=imf_weo_source,
     dataset="weo",
