@@ -69,14 +69,15 @@ def build_raw_table_assets(
     tables: Sequence[RawTableSpec],
     release_names: Collection[str] = ("source",),
 ) -> dg.AssetsDefinition:
-    """Assets loading the `<name>_landing` asset into database tables
+    """Assets loading the `landing` asset into database tables
 
     Validates the extraction metadata's release names, loads each of `tables`, whose
     asset has a blocking check that the table holds rows, then loads the metadata into
     `raw_<dataset>_landing_metadata`, with asset `<name>_raw_landing_metadata`.
 
     Args:
-        landing: The `<name>_landing` asset the tables load from.
+        landing: The asset the tables load from, keyed `<name>_landing`, whose
+            `<name>` prefixes the metadata asset and the op.
         dataset: Dataset of the landing, naming its metadata table.
         group: Group of the source, naming the schema.
         title: Name of the source in the descriptions, such as "OECD DAC1".
