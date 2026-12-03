@@ -62,7 +62,7 @@ def _tables_client(body: bytes, etag: str = ETAG) -> httpx.Client:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.method == "HEAD":
             return httpx.Response(200, headers={"ETag": etag})
-        if request.headers["if-match"] != etag:
+        if request.headers.get("if-match") != etag:
             return httpx.Response(412)
         return httpx.Response(200, headers={"ETag": etag}, content=body)
 
@@ -152,7 +152,7 @@ def _index_client(indexes: dict[str, tuple[str, bytes]]) -> httpx.Client:
 
     def handle(request: httpx.Request) -> httpx.Response:
         etag, body = indexes[request.url.path]
-        if request.headers["if-match"] != etag:
+        if request.headers.get("if-match") != etag:
             return httpx.Response(412)
         return httpx.Response(200, content=body)
 

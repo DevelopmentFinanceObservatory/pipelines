@@ -513,7 +513,7 @@ def test_build_landing_asset_defines_the_asset_downstream_of_its_source() -> Non
 
 
 def test_build_landing_asset_is_named_after_its_source() -> None:
-    """Test the asset takes its name from the source, not the group"""
+    """Test the asset takes its name from the source's key"""
 
     @dg.observable_source_asset(name="other_things_source", group_name="example")
     def other_source() -> dg.ObserveResult:

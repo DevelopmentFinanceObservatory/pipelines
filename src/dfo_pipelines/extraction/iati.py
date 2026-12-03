@@ -3,7 +3,7 @@
 IATI Tables publishes its whole corpus as one zip of CSVs. The zip is downloaded
 once, pinned to the observed ETag, so every table a landing writes comes from the
 same snapshot. The Bulk Data Service publishes two JSON indexes from one build,
-each downloaded pinned to its own observed ETag.
+each downloaded at its own observed ETag.
 """
 
 import csv
@@ -130,7 +130,7 @@ def fetch_index(
     entries = pa.Table.from_pylist(index[name])
     with (directory / f"{name}.parquet").open("wb") as landed:
         pq.write_table(entries, landed)
-    return datetime.fromisoformat(index["index_created"])
+    return datetime.fromisoformat(index["index_created"]).astimezone(UTC)
 
 
 def _download_zip(client: httpx.Client, *, etag: str, zip_file: IO[bytes]) -> None:

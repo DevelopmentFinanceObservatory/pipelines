@@ -518,7 +518,7 @@ def test_every_source_is_observed_on_a_cron() -> None:
         for source in sources
         if not (
             source.automation_condition
-            and "on_cron(" in str(source.automation_condition.get_label())
+            and (source.automation_condition.get_label() or "").startswith("on_cron(")
         )
     } == set()
 
