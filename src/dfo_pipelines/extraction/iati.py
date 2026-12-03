@@ -2,7 +2,8 @@
 
 IATI Tables publishes its whole corpus as one zip of CSVs. The zip is downloaded
 once, pinned to the observed ETag, so every table a landing writes comes from the
-same snapshot.
+same snapshot. The Bulk Data Service publishes two JSON indexes from one build,
+each downloaded pinned to its own observed ETag.
 """
 
 import csv
@@ -42,17 +43,17 @@ TABLES = (
 CSV_BLOCK_SIZE = 16 << 20
 
 
-def read_etag(client: httpx.Client) -> str:
-    """The IATI Tables zip's ETag
+def read_etag(client: httpx.Client, url: str) -> str:
+    """The ETag of the resource at `url`
 
     Raises:
         ValueError: If the response carries no ETag.
     """
-    response = client.head(TABLES_ZIP_URL)
+    response = client.head(url)
     response.raise_for_status()
     etag = response.headers.get("etag")
     if etag is None:
-        raise ValueError(f"IATI Tables zip has no ETag: {TABLES_ZIP_URL}")
+        raise ValueError(f"No ETag at {url}")
     return etag
 
 
@@ -79,20 +80,57 @@ def fetch_tables(client: httpx.Client, *, etag: str, directory: UPath) -> dateti
     return _read_data_dump_time(directory)
 
 
-def fetch_index(client: httpx.Client, url: str, directory: UPath, *, name: str) -> None:
-    """Write the Bulk Data Service index at `url` to `<name>.json` in `directory` as
-    published, and its list under `name` to `<name>.parquet`, one row per entry
+def fetch_bulk_data(
+    client: httpx.Client,
+    *,
+    datasets_etag: str,
+    reporting_orgs_etag: str,
+    directory: UPath,
+) -> datetime:
+    """Write both Bulk Data Service indexes, each at its ETag, to `directory`, and
+    return when the build that wrote them created them
 
     Raises:
+        httpx.HTTPStatusError: If an index's ETag is not the one given, as a 412.
+        ValueError: If the two indexes were created at different times.
+    """
+    datasets_created = fetch_index(
+        client, DATASETS_INDEX_URL, directory, name="datasets", etag=datasets_etag
+    )
+    reporting_orgs_created = fetch_index(
+        client,
+        REPORTING_ORGS_INDEX_URL,
+        directory,
+        name="reporting_orgs",
+        etag=reporting_orgs_etag,
+    )
+    if datasets_created != reporting_orgs_created:
+        raise ValueError(
+            f"Bulk Data Service indexes created apart: datasets at {datasets_created},"
+            f" reporting orgs at {reporting_orgs_created}"
+        )
+    return datasets_created
+
+
+def fetch_index(
+    client: httpx.Client, url: str, directory: UPath, *, name: str, etag: str
+) -> datetime:
+    """Write the Bulk Data Service index at `url` and `etag` to `<name>.json` in
+    `directory` as published, and its list under `name` to `<name>.parquet`, one row
+    per entry, and return its `index_created` time
+
+    Raises:
+        httpx.HTTPStatusError: If the index's ETag is not `etag`, as a 412.
         pyarrow.ArrowInvalid: If a field's values have no one type across the list.
     """
-    response = client.get(url)
+    response = client.get(url, headers={"If-Match": etag})
     response.raise_for_status()
     (directory / f"{name}.json").write_bytes(response.content)
     index = json.loads(response.content)
     entries = pa.Table.from_pylist(index[name])
     with (directory / f"{name}.parquet").open("wb") as landed:
         pq.write_table(entries, landed)
+    return datetime.fromisoformat(index["index_created"])
 
 
 def _download_zip(client: httpx.Client, *, etag: str, zip_file: IO[bytes]) -> None:

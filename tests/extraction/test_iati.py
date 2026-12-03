@@ -14,6 +14,7 @@ from dfo_pipelines.extraction.iati import (
     DATASETS_INDEX_URL,
     TABLES,
     TABLES_ZIP_URL,
+    fetch_bulk_data,
     fetch_index,
     fetch_tables,
     read_etag,
@@ -71,18 +72,18 @@ def _tables_client(body: bytes, etag: str = ETAG) -> httpx.Client:
 def test_read_etag_reads_the_zips_etag() -> None:
     """Test the ETag is the one the zip's HEAD returns"""
     with _tables_client(b"") as client:
-        assert read_etag(client) == ETAG
+        assert read_etag(client, TABLES_ZIP_URL) == ETAG
 
 
-def test_read_etag_raises_on_a_zip_with_no_etag() -> None:
-    """Test a HEAD with no ETag raises an error naming the zip"""
+def test_read_etag_raises_on_a_resource_with_no_etag() -> None:
+    """Test a HEAD with no ETag raises an error naming the URL"""
     transport = httpx.MockTransport(lambda request: httpx.Response(200))
 
     with (
         httpx.Client(transport=transport) as client,
         pytest.raises(ValueError, match=re.escape(TABLES_ZIP_URL)),
     ):
-        read_etag(client)
+        read_etag(client, TABLES_ZIP_URL)
 
 
 def test_fetch_tables_writes_every_table_and_returns_the_data_dump_time(
@@ -145,11 +146,31 @@ def test_fetch_tables_raises_on_a_crc_mismatch(tmp_path: Path) -> None:
         fetch_tables(client, etag=ETAG, directory=UPath(tmp_path))
 
 
+def _index_client(indexes: dict[str, tuple[str, bytes]]) -> httpx.Client:
+    """A client for a server holding each index, keyed by its path, as its ETag and
+    body, answering a GET whose If-Match differs with 412"""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        etag, body = indexes[request.url.path]
+        if request.headers["if-match"] != etag:
+            return httpx.Response(412)
+        return httpx.Response(200, content=body)
+
+    return httpx.Client(transport=httpx.MockTransport(handle))
+
+
+def _index_bytes(name: str, *, index_created: str) -> bytes:
+    return json.dumps(
+        {name: [{"short_name": "a"}], "index_created": index_created}
+    ).encode()
+
+
 def test_fetch_index_writes_the_index_as_published_and_its_list_as_parquet(
     tmp_path: Path,
 ) -> None:
-    """Test the index's bytes are written unchanged, and its list becomes one row
-    per entry, nested objects structs and values in their JSON types"""
+    """Test the index's bytes are written unchanged, its list becomes one row per
+    entry, nested objects structs and values in their JSON types, and its creation
+    time is returned as UTC"""
     entries = [
         {
             "short_name": "a",
@@ -163,12 +184,86 @@ def test_fetch_index_writes_the_index_as_published_and_its_list_as_parquet(
     published = json.dumps(
         {"datasets": entries, "index_created": "2026-12-02 08:51:41+00:00"}
     ).encode()
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, content=published)
-    )
 
-    with httpx.Client(transport=transport) as client:
-        fetch_index(client, DATASETS_INDEX_URL, UPath(tmp_path), name="datasets")
+    with _index_client({"/datasets-minimal": (ETAG, published)}) as client:
+        index_created = fetch_index(
+            client, DATASETS_INDEX_URL, UPath(tmp_path), name="datasets", etag=ETAG
+        )
 
+    assert index_created == datetime(2026, 12, 2, 8, 51, 41, tzinfo=UTC)
     assert (tmp_path / "datasets.json").read_bytes() == published
     assert pq.read_table(tmp_path / "datasets.parquet").to_pylist() == entries
+
+
+def test_fetch_index_raises_when_the_index_changed_since_it_was_observed(
+    tmp_path: Path,
+) -> None:
+    """Test an index at another ETag, which the server refuses for the If-Match,
+    raises"""
+    published = _index_bytes("datasets", index_created="2026-12-02 08:51:41+00:00")
+
+    with (
+        _index_client({"/datasets-minimal": ('"index-2"', published)}) as client,
+        pytest.raises(httpx.HTTPStatusError, match="412"),
+    ):
+        fetch_index(
+            client, DATASETS_INDEX_URL, UPath(tmp_path), name="datasets", etag=ETAG
+        )
+
+
+def test_fetch_bulk_data_writes_both_indexes_and_returns_their_creation_time(
+    tmp_path: Path,
+) -> None:
+    """Test each index lands at its own ETag, and the creation time they share is
+    returned"""
+    indexes = {
+        "/datasets-minimal": (
+            '"datasets-1"',
+            _index_bytes("datasets", index_created="2026-12-02 08:51:41+00:00"),
+        ),
+        "/reporting-orgs": (
+            '"reporting-orgs-1"',
+            _index_bytes("reporting_orgs", index_created="2026-12-02 08:51:41+00:00"),
+        ),
+    }
+
+    with _index_client(indexes) as client:
+        index_created = fetch_bulk_data(
+            client,
+            datasets_etag='"datasets-1"',
+            reporting_orgs_etag='"reporting-orgs-1"',
+            directory=UPath(tmp_path),
+        )
+
+    assert index_created == datetime(2026, 12, 2, 8, 51, 41, tzinfo=UTC)
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "datasets.json",
+        "datasets.parquet",
+        "reporting_orgs.json",
+        "reporting_orgs.parquet",
+    ]
+
+
+def test_fetch_bulk_data_raises_on_indexes_created_apart(tmp_path: Path) -> None:
+    """Test indexes from two builds, by their creation times, raise"""
+    indexes = {
+        "/datasets-minimal": (
+            ETAG,
+            _index_bytes("datasets", index_created="2026-12-02 08:51:41+00:00"),
+        ),
+        "/reporting-orgs": (
+            ETAG,
+            _index_bytes("reporting_orgs", index_created="2026-12-02 09:51:41+00:00"),
+        ),
+    }
+
+    with (
+        _index_client(indexes) as client,
+        pytest.raises(ValueError, match="created apart"),
+    ):
+        fetch_bulk_data(
+            client,
+            datasets_etag=ETAG,
+            reporting_orgs_etag=ETAG,
+            directory=UPath(tmp_path),
+        )
