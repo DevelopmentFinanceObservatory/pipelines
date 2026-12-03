@@ -27,7 +27,7 @@ CODE_MAPPING_CSV = "codes.csv"
 COMPILE_REPORT = "report.txt"
 COMPILED_FILES = (ONTOLOGY_MCF, CODE_MAPPING_CSV, COMPILE_REPORT)
 # The Wikibase instance the ontology is compiled from
-BENCH = Config(bench="prod")
+BENCH = Config(bench="dev")
 
 
 def _compile(directory: Path) -> None:
