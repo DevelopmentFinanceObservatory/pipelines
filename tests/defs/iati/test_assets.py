@@ -10,8 +10,10 @@ from upath import UPath
 
 from dfo_pipelines.defs.iati.assets import (
     iati_bulk_data_landing,
+    iati_bulk_data_raw_tables,
     iati_bulk_data_source,
     iati_tables_landing,
+    iati_tables_raw_tables,
     iati_tables_source,
 )
 from dfo_pipelines.extraction.iati import (
@@ -21,6 +23,7 @@ from dfo_pipelines.extraction.iati import (
     TABLES_ZIP_URL,
 )
 from dfo_pipelines.extraction.metadata import read_extraction_metadata
+from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
 from tests.helpers import (
     check_outcomes,
     landed_directory,
@@ -213,3 +216,39 @@ def test_bulk_data_landing_check_fails_on_an_index_with_no_entries(
     )
 
     assert check_outcomes(result) == {"files_not_empty": False}
+
+
+@pytest.mark.parametrize(
+    ("materialize", "raw_tables", "metadata_table", "release_date"),
+    [
+        (
+            _materialize_tables,
+            iati_tables_raw_tables,
+            "raw_tables_landing_metadata",
+            date(2026, 12, 1),
+        ),
+        (
+            _materialize_bulk_data,
+            iati_bulk_data_raw_tables,
+            "raw_bulk_data_landing_metadata",
+            date(2026, 12, 2),
+        ),
+    ],
+)
+def test_raw_tables_record_the_landings_release_date(
+    tmp_path: Path, materialize, raw_tables, metadata_table: str, release_date: date
+) -> None:
+    """Test each landing's raw tables read the release the landing records"""
+    landing_result, _ = materialize(tmp_path)
+    directory = landed_directory(landing_result)
+    warehouse = DuckDBWarehouseResource(database=str(tmp_path / "database.duckdb"))
+    [landing_key] = raw_tables.keys_by_input_name.values()
+
+    @dg.asset(key=landing_key)
+    def landing() -> str:
+        return str(directory)
+
+    dg.materialize([landing, raw_tables], resources={"warehouse": warehouse})
+
+    [metadata] = warehouse.get_rows(f"iati.{metadata_table}")
+    assert metadata["source_release_date"] == release_date
