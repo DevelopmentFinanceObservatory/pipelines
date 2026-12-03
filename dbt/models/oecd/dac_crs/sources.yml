@@ -72,7 +72,7 @@ sources:
               OECD bilateral/multilateral flag. Value 2 marks a donor's core
               contribution to a multilateral organisation, reported as a CRS row
               since the OECD's April 2026 release and excluded by stg_dac_crs.
-      - name: raw_landing_metadata
+      - name: raw_dac_crs_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
           table.

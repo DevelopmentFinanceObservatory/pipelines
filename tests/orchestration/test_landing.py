@@ -553,6 +553,8 @@ class _ExampleAutomation(AutomationHarness):
 
         self.landing = build_example(fetch_rows(1), source=versioned_source)
         self.raw_tables = build_raw_table_assets(
+            landing=self.landing,
+            dataset="things",
             group="example",
             title="Example",
             tables=[

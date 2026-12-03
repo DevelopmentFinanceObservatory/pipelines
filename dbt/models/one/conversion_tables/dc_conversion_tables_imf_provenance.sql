@@ -11,7 +11,7 @@ with extraction as (
 
 source_release as (
     select cast(source_release_date as string) as imported_source_release_date
-    from {{ source("imf_weo", "raw_landing_metadata") }}
+    from {{ source("imf_weo", "raw_weo_landing_metadata") }}
 ),
 
 observation_range as (

@@ -178,6 +178,8 @@ world_bank_ids_landing = build_landing_asset(
 
 
 world_bank_ids_raw_tables = build_raw_table_assets(
+    landing=world_bank_ids_landing,
+    dataset="ids",
     group="world_bank_ids",
     title="World Bank IDS",
     tables=[
