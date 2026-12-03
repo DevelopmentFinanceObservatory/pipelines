@@ -165,7 +165,8 @@ def build_landing_asset(
     checks: Mapping[str, Callable[[UPath], bool]] = MappingProxyType({}),
     retry_policy: dg.RetryPolicy | None = None,
 ) -> dg.AssetsDefinition:
-    """The `<group>_landing` asset writing a source's files to its landing directory
+    """The `<name>_landing` asset writing the files of source `<name>_source` to its
+    landing directory
 
     A blocking `files_not_empty` check passes when every declared file is not
     empty: a parquet file has rows, a CSV file has rows after its header, an MCF
@@ -179,8 +180,9 @@ def build_landing_asset(
     ID, with the extraction metadata written last.
 
     Args:
-        group: Group of the source, naming the asset `<group>_landing`.
-        source: The observable source asset the landing depends on.
+        group: Group of the landing, and the directory its path starts with.
+        source: The observable source asset the landing depends on, keyed
+            `<name>_source`.
         dataset: Directory under the group the files are written to.
         title: Name of the source in the description and logs, such as "OECD DAC1".
         files: Names of the files the fetch writes to the landing directory.
@@ -192,9 +194,13 @@ def build_landing_asset(
         retry_policy: Retry policy of the asset.
 
     Raises:
-        ValueError: If two declared files share a stem, which names their row count.
+        ValueError: If the source key does not end in `_source`, or two declared
+            files share a stem, which names their row count.
     """
-    name = f"{group}_landing"
+    source_name = source.key.to_user_string()
+    if not source_name.endswith("_source"):
+        raise ValueError(f"Source {source_name} must be named `<name>_source`")
+    name = f"{source_name.removesuffix('_source')}_landing"
     stems = [PurePosixPath(file).stem for file in files]
     if shared := sorted(stem for stem, count in Counter(stems).items() if count > 1):
         raise ValueError(f"Declared files share the stems {shared}; give each its own")

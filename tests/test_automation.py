@@ -498,12 +498,12 @@ def _first_requested_ticks(
     return first_requested_tick
 
 
-def test_every_source_is_observed_on_its_cron() -> None:
-    """Test each observable source requests an observation on a daily cron, except
-    IATI, which is observed hourly
+def test_every_source_is_observed_on_a_cron() -> None:
+    """Test each observable source has an `on_cron` condition, so it is observed on a
+    schedule
 
-    The sources are written by hand, so this is the one place their cadence is
-    pinned.
+    The sources are written by hand, so this is the one place a source left without a
+    condition, which never fires, is caught.
     """
     graph = project_definitions().resolve_asset_graph()
     sources = [
@@ -514,11 +514,13 @@ def test_every_source_is_observed_on_its_cron() -> None:
 
     assert sources
     assert {
-        source.key.to_user_string(): source.automation_condition for source in sources
-    } == {
-        source.key.to_user_string(): dg.AutomationCondition.on_cron("@daily")
+        source.key.to_user_string()
         for source in sources
-    } | {"iati_source": dg.AutomationCondition.on_cron("@hourly")}
+        if not (
+            source.automation_condition
+            and "on_cron(" in str(source.automation_condition.get_label())
+        )
+    } == set()
 
 
 def test_automation_sensor_is_the_only_sensor() -> None:

@@ -512,6 +512,29 @@ def test_build_landing_asset_defines_the_asset_downstream_of_its_source() -> Non
     assert asset.op.retry_policy is None
 
 
+def test_build_landing_asset_is_named_after_its_source() -> None:
+    """Test the asset takes its name from the source, not the group"""
+
+    @dg.observable_source_asset(name="other_things_source", group_name="example")
+    def other_source() -> dg.ObserveResult:
+        return dg.ObserveResult(data_version=dg.DataVersion("v1"))
+
+    asset = build_example(fetch_rows(1), source=other_source)
+
+    assert asset.key == dg.AssetKey("other_things_landing")
+
+
+def test_build_landing_asset_refuses_a_source_not_named_source() -> None:
+    """Test a source key without the `_source` suffix is refused, naming the key"""
+
+    @dg.observable_source_asset(name="example_feed", group_name="example")
+    def feed() -> dg.ObserveResult:
+        return dg.ObserveResult(data_version=dg.DataVersion("v1"))
+
+    with pytest.raises(ValueError, match="example_feed"):
+        build_example(fetch_rows(1), source=feed)
+
+
 def test_build_landing_asset_refuses_declared_files_sharing_a_stem() -> None:
     """Test two declared files with one stem are refused when the asset is defined,
     so neither goes uncounted"""
