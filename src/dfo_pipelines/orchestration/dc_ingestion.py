@@ -4,7 +4,12 @@ import dagster as dg
 from upath import UPath
 
 from dfo_pipelines.data_commons.ingestion import ingest_bundle
+from dfo_pipelines.orchestration.automation import eager_on_update_of
 from dfo_pipelines.resources.knowledge_graph import KnowledgeGraphResource
+
+# Every ingestion takes this pool, whose limit of one slot is set on the Dagster
+# instance: an ingestion rewrites the shared graph, so they run one at a time.
+DC_INGESTION_POOL = "dc_ingestion"
 
 
 def build_dc_ingestion_asset(
@@ -14,22 +19,23 @@ def build_dc_ingestion_asset(
     title: str,
     deps: Sequence[dg.AssetsDefinition] = (),
 ) -> dg.AssetsDefinition:
-    """The `<import_name>_dc_ingestion` asset ingesting its export's bundle"""
-    description = (
-        f"{title} bundle ingested into the Data Commons knowledge graph\n\n"
-        "Materialized by hand only: an ingestion rewrites the shared graph and runs\n"
-        "for as long as it takes after the workflow is started."
-    )
+    """The `<import_name>_dc_ingestion` asset ingesting its export's bundle
 
-    # TODO: Make this eager in a single-slot pool once the ingestion step can wait
-    # for the workflow to finish: https://github.com/ONEcampaign/dcp-tools/issues/109
+    It runs after each materialization of the export, so an export that fails or
+    is stopped by a blocking check ingests nothing. An update to one of `deps`
+    requests no ingestion of its own.
+    """
+    export = dg.AssetKey(f"{import_name}_dc_export")
+
     @dg.asset(
         name=f"{import_name}_dc_ingestion",
-        description=description,
-        ins={"bundle": dg.AssetIn(f"{import_name}_dc_export")},
+        description=f"{title} bundle ingested into the Data Commons knowledge graph",
+        ins={"bundle": dg.AssetIn(export)},
         group_name=group,
         kinds={"gcs"},
         deps=deps,
+        automation_condition=eager_on_update_of(export),
+        pool=DC_INGESTION_POOL,
     )
     def dc_ingestion(
         context: dg.AssetExecutionContext,

@@ -4,6 +4,10 @@
 concurrency:
   runs:
     max_concurrent_runs: 1
+  # One ingestion at a time in the dc_ingestion pool, the only pool. Set the same
+  # limit on the dc_ingestion pool in each Dagster+ deployment.
+  pools:
+    default_limit: 1
 
 # Capture the root logger, so upstream libraries' log messages reach the run log.
 python_logs:

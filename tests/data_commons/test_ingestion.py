@@ -5,16 +5,24 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from dcp_tools.gcp_utilities.ingestion import WorkflowContractError
+from dcp_tools.gcp_utilities.ingestion import (
+    IngestionExecutionState,
+    WorkflowContractError,
+)
 from dcp_tools.gcp_utilities.settings import KGSettings
 from upath import UPath
 
-from dfo_pipelines.data_commons.ingestion import ingest_bundle
+from dfo_pipelines.data_commons.ingestion import (
+    INGESTION_TIMEOUT_SECONDS,
+    IngestionFailedError,
+    ingest_bundle,
+)
 from dfo_pipelines.resources.knowledge_graph import KnowledgeGraphResource
 
 LOG = logging.getLogger(__name__)
 
 IMPORT_NAME = "test_import"
+EXECUTION = "projects/test/locations/test/workflows/ingest/executions/1"
 
 
 @pytest.fixture
@@ -38,7 +46,15 @@ def gcp() -> Iterator[MagicMock]:
             "dfo_pipelines.data_commons.ingestion.run_ingestion_workflow",
             calls.run_ingestion_workflow,
         ),
+        patch(
+            "dfo_pipelines.data_commons.ingestion.wait_for_ingestion",
+            calls.wait_for_ingestion,
+        ),
     ):
+        calls.run_ingestion_workflow.return_value = EXECUTION
+        calls.wait_for_ingestion.return_value = IngestionExecutionState(
+            state="SUCCEEDED", current_steps=("main.return_result",), error=None
+        )
         yield calls
 
 
@@ -85,6 +101,64 @@ def test_ingest_syncs_the_bundle_into_the_import_folder_then_ingests_it(
         {"imports": IMPORT_NAME, "skip_workflow_contract_check": True},
     )
     assert destination == f"gs://{settings.gcs_bucket_name}/{folder}"
+
+
+def test_ingest_waits_for_the_workflow_it_started(
+    tmp_path: Path, gcp: MagicMock, knowledge_graph: KnowledgeGraphResource
+) -> None:
+    """Test the ingestion returns only after the execution it started has finished,
+    and gives up on one that runs on"""
+    bundle = write_bundle(tmp_path / "bundle")
+    settings = knowledge_graph.settings
+
+    ingest(bundle, settings)
+
+    trigger, wait = [
+        call[0]
+        for call in gcp.mock_calls
+        if call[0] in ("run_ingestion_workflow", "wait_for_ingestion")
+    ]
+    assert (trigger, wait) == ("run_ingestion_workflow", "wait_for_ingestion")
+    gcp.wait_for_ingestion.assert_called_once_with(
+        settings, EXECUTION, timeout=INGESTION_TIMEOUT_SECONDS
+    )
+
+
+@pytest.mark.parametrize(
+    ("wait", "error"),
+    [
+        (
+            IngestionExecutionState(
+                state="FAILED", current_steps=("main.ingest",), error="boom"
+            ),
+            IngestionFailedError,
+        ),
+        (
+            IngestionExecutionState(
+                state="CANCELLED", current_steps=("main.ingest",), error=None
+            ),
+            IngestionFailedError,
+        ),
+        (TimeoutError("still running"), TimeoutError),
+    ],
+    ids=["failed", "cancelled", "timed-out"],
+)
+def test_ingest_raises_when_the_workflow_does_not_succeed(
+    tmp_path: Path,
+    gcp: MagicMock,
+    knowledge_graph: KnowledgeGraphResource,
+    wait: IngestionExecutionState | Exception,
+    error: type[Exception],
+) -> None:
+    """Test a materialization fails unless the graph holds the bundle"""
+    bundle = write_bundle(tmp_path / "bundle")
+    if isinstance(wait, Exception):
+        gcp.wait_for_ingestion.side_effect = wait
+    else:
+        gcp.wait_for_ingestion.return_value = wait
+
+    with pytest.raises(error):
+        ingest(bundle, knowledge_graph.settings)
 
 
 def test_ingest_builds_its_storage_client_in_the_graph_project(

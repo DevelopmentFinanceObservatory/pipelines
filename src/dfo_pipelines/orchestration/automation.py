@@ -22,3 +22,17 @@ EAGER_ON_DEPS_OR_CODE_CHANGE_WHEN_CHECKS_PASS = EAGER_WHEN_CHECKS_PASS.replace(
     new=dg.AutomationCondition.any_deps_updated()
     | dg.AutomationCondition.code_version_changed(),
 ).with_label("eager_on_deps_or_code_change_when_checks_pass")
+
+
+def eager_on_update_of(key: dg.AssetKey) -> dg.AutomationCondition:
+    """`EAGER_WHEN_CHECKS_PASS`, triggered by an update to `key` alone.
+
+    The other dependencies still have to exist, be idle and have passed their
+    blocking checks, but an update to one of them requests nothing.
+    """
+    return EAGER_WHEN_CHECKS_PASS.replace(
+        old=dg.AutomationCondition.any_deps_updated(),
+        new=dg.AutomationCondition.any_deps_updated().allow(
+            dg.AssetSelection.assets(key)
+        ),
+    ).with_label(f"eager_on_update_of({key.to_user_string()})")
