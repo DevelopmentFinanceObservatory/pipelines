@@ -15,6 +15,7 @@ from dfo_pipelines.extraction.iati import (
 )
 from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
+from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 
 
 @dg.observable_source_asset(
@@ -57,6 +58,22 @@ iati_tables_landing = build_landing_asset(
     retry_policy=dg.RetryPolicy(
         max_retries=3, delay=300, backoff=dg.Backoff.EXPONENTIAL
     ),
+)
+
+
+iati_tables_raw_tables = build_raw_table_assets(
+    landing=iati_tables_landing,
+    dataset="tables",
+    group="iati",
+    title="IATI Tables",
+    tables=[
+        RawTableSpec(
+            asset=f"iati_raw_tables_{table}",
+            file_stem=table,
+            table=f"raw_tables_{table}",
+        )
+        for table in TABLES
+    ],
 )
 
 
@@ -107,4 +124,20 @@ iati_bulk_data_landing = build_landing_asset(
     retry_policy=dg.RetryPolicy(
         max_retries=3, delay=300, backoff=dg.Backoff.EXPONENTIAL
     ),
+)
+
+
+iati_bulk_data_raw_tables = build_raw_table_assets(
+    landing=iati_bulk_data_landing,
+    dataset="bulk_data",
+    group="iati",
+    title="IATI Bulk Data Service indexes",
+    tables=[
+        RawTableSpec(
+            asset=f"iati_raw_bulk_data_{index}",
+            file_stem=index,
+            table=f"raw_bulk_data_{index}",
+        )
+        for index in ("datasets", "reporting_orgs")
+    ],
 )
