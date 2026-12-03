@@ -6,7 +6,11 @@ import dagster as dg
 import pandas as pd
 import pytest
 
-from dfo_pipelines.data_commons.export import DOCUMENTATION_FILES, ExportSpec
+from dfo_pipelines.data_commons.export import (
+    DOCUMENTATION_FILES,
+    ExportSpec,
+    without_unreleased,
+)
 from dfo_pipelines.defs.one.conversion_tables.assets import (
     DAC_EXPORT_SPEC,
     IMF_EXPORT_SPEC,
@@ -168,7 +172,8 @@ def test_dc_export_writes_the_pipeline_documentation_onto_the_provenance_node(
 
     provenance = (out_dir / "provenance.mcf").read_text()
     for property_name, file_name in DOCUMENTATION_FILES.items():
-        first_line = (DOCS_DIR / file_name).read_text().splitlines()[0]
+        documentation = without_unreleased((DOCS_DIR / file_name).read_text())
+        first_line = documentation.splitlines()[0]
         assert f'{property_name}: "{first_line}' in provenance
 
 

@@ -1,10 +1,10 @@
 -- Every observation of the DAC table, one row per StatVar, entity and year.
 --
--- The rates fill per currency. A currency DAC1 reports takes DAC1's rate, and
+-- The rates fill per currency. A currency DAC1 reports takes DAC1's rate in
+-- every year DAC1 has and the IMF table's in the years after DAC1's latest, and
 -- every other currency takes the IMF table's, so aid to Kenya converts to Kenyan
--- shillings. A currency DAC1 reports has no rate in the years DAC1 lacks, such
--- as years after DAC1's latest and years before its donor reported, so no
--- currency's series splices the two sources. From 1999 each donor's own currency
+-- shillings. A currency DAC1 reports has no rate in the years before its donor
+-- reported. From 1999 each donor's own currency
 -- reproduces the OECD's national-currency amounts. Before 1999 the euro rate is
 -- EU Institutions' ECU rate, while donors' DAC1 euro amounts are legacy
 -- currencies converted at the fixed rates. The deflators come from DAC1 alone.
@@ -12,17 +12,26 @@
 -- A rate filled from an IMF projection carries IMFProjection as its measurement
 -- method. A reported row carries none. The StatVar join is a left join, so a
 -- series with no StatVar leaves a null the not_null test on variable catches.
-with imf_fill_rates as (
+with dac_latest_years as (
+    select
+        currency,
+        max(year) as latest_year
+    from {{ ref("int_conversion_tables_dac_rates") }}
+    group by currency
+),
+
+imf_fill_rates as (
     select
         imf.currency_unit,
         imf.year,
         imf.rate,
         imf.is_estimate
     from {{ ref("int_conversion_tables_imf_rates") }} as imf
-    where imf.currency not in (
-        select dac.currency
-        from {{ ref("int_conversion_tables_dac_rates") }} as dac
-    )
+    left join dac_latest_years as dac_latest
+        on imf.currency = dac_latest.currency
+    where
+        dac_latest.latest_year is null
+        or imf.year > dac_latest.latest_year
 ),
 
 table_values as (
