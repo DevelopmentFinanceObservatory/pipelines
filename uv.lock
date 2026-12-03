@@ -898,7 +898,7 @@ wheels = [
 [[package]]
 name = "dfo-ontology"
 version = "0.3.0"
-source = { git = "https://github.com/DevelopmentFinanceObservatory/ontology?rev=56a4d77084ab15f0814bdaae1dc39d5d97ee6355#56a4d77084ab15f0814bdaae1dc39d5d97ee6355" }
+source = { git = "https://github.com/DevelopmentFinanceObservatory/ontology?rev=164e5e8edfd37ec9c57e9d4e0acec422f2ece332#164e5e8edfd37ec9c57e9d4e0acec422f2ece332" }
 dependencies = [
     { name = "httpx" },
 ]
@@ -953,7 +953,7 @@ requires-dist = [
     { name = "dbt-bigquery", specifier = ">=1.12.4" },
     { name = "dbt-duckdb", specifier = ">=1.10.1" },
     { name = "dcp-tools", specifier = ">=1.2.0" },
-    { name = "dfo-ontology", git = "https://github.com/DevelopmentFinanceObservatory/ontology?rev=56a4d77084ab15f0814bdaae1dc39d5d97ee6355" },
+    { name = "dfo-ontology", git = "https://github.com/DevelopmentFinanceObservatory/ontology?rev=164e5e8edfd37ec9c57e9d4e0acec422f2ece332" },
     { name = "gcsfs", specifier = ">=2026.6.0" },
     { name = "google-cloud-bigquery", extras = ["bqstorage"], specifier = ">=3.47.0" },
     { name = "httpx", specifier = ">=0.28.0" },
