@@ -4,8 +4,9 @@
 concurrency:
   runs:
     max_concurrent_runs: 1
-  # One ingestion at a time in the dc_ingestion pool, the only pool. Set the same
-  # limit on the dc_ingestion pool in each Dagster+ deployment.
+  # One slot for every pool that sets no limit of its own, which gives the
+  # dc_ingestion pool the one slot its assets require. Each Dagster+ deployment
+  # sets the dc_ingestion limit itself.
   pools:
     default_limit: 1
 

@@ -15,14 +15,19 @@ from upath import UPath
 from dfo_pipelines.data_commons.ingestion import (
     INGESTION_TIMEOUT_SECONDS,
     IngestionFailedError,
+    IngestionInProgressError,
     ingest_bundle,
+    list_active_executions,
 )
 from dfo_pipelines.resources.knowledge_graph import KnowledgeGraphResource
 
 LOG = logging.getLogger(__name__)
 
 IMPORT_NAME = "test_import"
-EXECUTION = "projects/test/locations/test/workflows/ingest/executions/1"
+WORKFLOW = "projects/test/locations/test/workflows/ingest"
+EXECUTION = f"{WORKFLOW}/executions/1"
+EARLIER_EXECUTION = f"{WORKFLOW}/executions/0"
+QUEUED_EXECUTION = f"{WORKFLOW}/executions/queued"
 
 
 @pytest.fixture
@@ -50,7 +55,12 @@ def gcp() -> Iterator[MagicMock]:
             "dfo_pipelines.data_commons.ingestion.wait_for_ingestion",
             calls.wait_for_ingestion,
         ),
+        patch(
+            "dfo_pipelines.data_commons.ingestion.list_active_executions",
+            calls.list_active_executions,
+        ),
     ):
+        calls.list_active_executions.return_value = []
         calls.run_ingestion_workflow.return_value = EXECUTION
         calls.wait_for_ingestion.return_value = IngestionExecutionState(
             state="SUCCEEDED", current_steps=("main.return_result",), error=None
@@ -159,6 +169,76 @@ def test_ingest_raises_when_the_workflow_does_not_succeed(
 
     with pytest.raises(error):
         ingest(bundle, knowledge_graph.settings)
+
+
+def test_ingest_syncs_nothing_while_an_earlier_ingestion_runs_on(
+    tmp_path: Path, gcp: MagicMock, knowledge_graph: KnowledgeGraphResource
+) -> None:
+    """Test an execution still ACTIVE at the deadline stops the ingestion before it
+    touches the bucket or starts a second workflow"""
+    bundle = write_bundle(tmp_path / "bundle")
+    gcp.list_active_executions.return_value = [EARLIER_EXECUTION]
+    gcp.wait_for_ingestion.side_effect = TimeoutError("still running")
+
+    with pytest.raises(IngestionInProgressError, match=EARLIER_EXECUTION):
+        ingest(bundle, knowledge_graph.settings)
+
+    gcp.sync_directory_to_gcs.assert_not_called()
+    gcp.run_ingestion_workflow.assert_not_called()
+
+
+def test_ingest_waits_for_an_earlier_ingestion_before_the_sync(
+    tmp_path: Path, gcp: MagicMock, knowledge_graph: KnowledgeGraphResource
+) -> None:
+    """Test an ACTIVE execution that finishes in time is waited out, then the
+    ingestion goes ahead"""
+    bundle = write_bundle(tmp_path / "bundle")
+    gcp.list_active_executions.side_effect = [[EARLIER_EXECUTION], []]
+
+    ingest(bundle, knowledge_graph.settings)
+
+    order = [
+        (call[0], call[1][1] if call[0] == "wait_for_ingestion" else None)
+        for call in gcp.mock_calls
+        if call[0]
+        in ("wait_for_ingestion", "sync_directory_to_gcs", "run_ingestion_workflow")
+    ]
+    assert order == [
+        ("wait_for_ingestion", EARLIER_EXECUTION),
+        ("sync_directory_to_gcs", None),
+        ("run_ingestion_workflow", None),
+        ("wait_for_ingestion", EXECUTION),
+    ]
+
+
+def test_list_active_executions_reads_every_page(
+    knowledge_graph: KnowledgeGraphResource,
+) -> None:
+    """Test the listing asks for ACTIVE then QUEUED executions of the workflow and
+    follows each page token to the last page"""
+    pages = [
+        {"executions": [{"name": EARLIER_EXECUTION}], "nextPageToken": "next"},
+        {"executions": [{"name": EXECUTION}]},
+        {"executions": [{"name": QUEUED_EXECUTION}]},
+    ]
+    with patch(
+        "dfo_pipelines.data_commons.ingestion.IngestionJobClient"
+    ) as client_class:
+        client = client_class.return_value
+        client.full_workflow_name = WORKFLOW
+        client.session.get.return_value.ok = True
+        client.session.get.return_value.json.side_effect = pages
+
+        names = list_active_executions(knowledge_graph.settings)
+
+    assert names == [EARLIER_EXECUTION, EXECUTION, QUEUED_EXECUTION]
+    first, second, third = client.session.get.call_args_list
+    assert first.args[0].endswith(f"/{WORKFLOW}/executions")
+    assert first.kwargs["params"]["filter"] == 'state="ACTIVE"'
+    assert "pageToken" not in first.kwargs["params"]
+    assert second.kwargs["params"]["filter"] == 'state="ACTIVE"'
+    assert second.kwargs["params"]["pageToken"] == "next"
+    assert third.kwargs["params"] == {"filter": 'state="QUEUED"', "pageSize": "100"}
 
 
 def test_ingest_builds_its_storage_client_in_the_graph_project(

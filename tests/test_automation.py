@@ -536,15 +536,18 @@ def test_automation_sensor_takes_its_default_status_from_the_environment() -> No
 
 
 @pytest.mark.parametrize(
-    ("configured", "expected"),
+    ("configured", "branch", "expected"),
     [
-        (None, dg.DefaultSensorStatus.RUNNING),
-        ("STOPPED", dg.DefaultSensorStatus.STOPPED),
+        (None, None, dg.DefaultSensorStatus.RUNNING),
+        ("STOPPED", None, dg.DefaultSensorStatus.STOPPED),
+        (None, "1", dg.DefaultSensorStatus.STOPPED),
+        ("RUNNING", "1", dg.DefaultSensorStatus.RUNNING),
     ],
 )
 def test_automation_sensor_runs_by_default(
     monkeypatch: pytest.MonkeyPatch,
     configured: str | None,
+    branch: str | None,
     expected: dg.DefaultSensorStatus,
 ) -> None:
     """Test the sensor starts without a manual UI toggle when nothing sets its status
@@ -553,10 +556,14 @@ def test_automation_sensor_runs_by_default(
     a sensor that is not default-running has to be found and switched on in
     every environment it is deployed to - so, check it defaults to RUNNING.
     """
-    if configured is None:
-        monkeypatch.delenv("AUTOMATION_SENSOR_DEFAULT_STATUS", raising=False)
-    else:
-        monkeypatch.setenv("AUTOMATION_SENSOR_DEFAULT_STATUS", configured)
+    for name, value in [
+        ("AUTOMATION_SENSOR_DEFAULT_STATUS", configured),
+        ("DAGSTER_CLOUD_IS_BRANCH_DEPLOYMENT", branch),
+    ]:
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
 
     assert automation_sensor_default_status() == expected
 

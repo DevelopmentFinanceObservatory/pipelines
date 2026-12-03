@@ -10,10 +10,13 @@ bundle and nothing else.
 
 import logging
 import tempfile
+import time
 from pathlib import Path
 
+from datacommons_admin.core.clients import IngestionJobClient
 from dcp_tools.gcp_utilities.clients import get_gcs_client
 from dcp_tools.gcp_utilities.ingestion import (
+    WORKFLOW_EXECUTIONS_API,
     check_ingestion_workflow_contract,
     run_ingestion_workflow,
     wait_for_ingestion,
@@ -22,13 +25,76 @@ from dcp_tools.gcp_utilities.settings import KGSettings
 from dcp_tools.gcp_utilities.storage import sync_directory_to_gcs
 from upath import UPath
 
-# Generous, because a timeout ends the wait but leaves the workflow running, so
-# the next ingestion could start while this one is still rewriting the graph.
+# How long an ingestion waits for its own workflow, and for executions it finds
+# already running, before it gives up.
 INGESTION_TIMEOUT_SECONDS = 6 * 60 * 60
 
 
 class IngestionFailedError(RuntimeError):
     """The ingestion workflow finished in a state other than SUCCEEDED."""
+
+
+class IngestionInProgressError(RuntimeError):
+    """Executions of the ingestion workflow were still running at the deadline."""
+
+
+def list_active_executions(settings: KGSettings) -> list[str]:
+    """Resource names of the ingestion workflow's executions in state ACTIVE or QUEUED.
+
+    Uses the credentials dcp-tools starts the workflow with: Application Default
+    Credentials, impersonating `ingestion_service_account` when it is set.
+
+    Raises:
+        RuntimeError: If the Workflow Executions API returned an error.
+    """
+    client = IngestionJobClient(
+        workflow_name=settings.ingestion_workflow_name,
+        service_account_email=settings.ingestion_service_account,
+        project_id=settings.gcp_project_id,
+        location=settings.gcp_region,
+    )
+    url = f"{WORKFLOW_EXECUTIONS_API}/{client.full_workflow_name}/executions"
+    names: list[str] = []
+    # Workflows queues an execution when the workflow's concurrency limit is
+    # reached, and a queued execution rewrites the graph once it starts.
+    for state in ("ACTIVE", "QUEUED"):
+        query = {"filter": f'state="{state}"', "pageSize": "100"}
+        params = query
+        while True:
+            response = client.session.get(url, params=params, timeout=60)
+            if not response.ok:
+                raise RuntimeError(
+                    f"GET {url} returned HTTP {response.status_code}: {response.text}"
+                )
+            page = response.json()
+            names.extend(execution["name"] for execution in page.get("executions", []))
+            if not (token := page.get("nextPageToken")):
+                break
+            params = {**query, "pageToken": token}
+    return names
+
+
+def _wait_for_active_executions(
+    settings: KGSettings, *, deadline: float, log: logging.Logger
+) -> None:
+    """Return once no execution of the ingestion workflow is ACTIVE or QUEUED.
+
+    An ingestion whose wait ended early, for example on a timeout, a failed poll
+    or a terminated run, leaves its workflow rewriting the graph. Starting
+    another beside it would break the rule that ingestions run one at a time.
+    """
+    while active := list_active_executions(settings):
+        log.warning(f"Waiting for running ingestions to finish: {', '.join(active)}")
+        for execution in active:
+            # A timeout of 0 polls once and raises unless the execution has ended.
+            remaining = max(deadline - time.monotonic(), 0)
+            try:
+                wait_for_ingestion(settings, execution, timeout=remaining)
+            except TimeoutError as e:
+                raise IngestionInProgressError(
+                    f"Ingestions still running after {INGESTION_TIMEOUT_SECONDS} "
+                    f"seconds: {', '.join(active)}"
+                ) from e
 
 
 def ingest_bundle(
@@ -54,6 +120,9 @@ def ingest_bundle(
         ValueError: If the bundle holds no files to upload.
         WorkflowContractError: If the workflow comes from a Data Commons Platform
             stack dcp-tools can't start, or its definition cannot be read.
+        IngestionInProgressError: If executions of the workflow started earlier
+            were still running after `INGESTION_TIMEOUT_SECONDS`. Nothing is
+            synced or started.
         IngestionFailedError: If the workflow failed or was cancelled.
         TimeoutError: If the workflow had not finished after
             `INGESTION_TIMEOUT_SECONDS`. It keeps running.
@@ -77,6 +146,9 @@ def ingest_bundle(
         raise ValueError(f"Found no bundle to ingest at {bundle}")
     # Before the sync, so nothing uploads to a stack dcp-tools can't ingest into.
     check_ingestion_workflow_contract(settings)
+    # Before the sync too, which would replace files a running ingestion reads.
+    deadline = time.monotonic() + INGESTION_TIMEOUT_SECONDS
+    _wait_for_active_executions(settings, deadline=deadline, log=log)
 
     folder = f"{settings.gcs_input_folder_path}/{import_name}"
     bucket = get_gcs_client(
@@ -93,9 +165,10 @@ def ingest_bundle(
     log.info(f"Waiting for {execution} to finish")
     final = wait_for_ingestion(settings, execution, timeout=INGESTION_TIMEOUT_SECONDS)
     if final.state != "SUCCEEDED":
+        steps = ", ".join(final.current_steps) or "no step"
+        reason = f": {final.error}" if final.error else ""
         raise IngestionFailedError(
-            f"Ingestion of {import_name} ended {final.state} at "
-            f"{', '.join(final.current_steps) or 'no step'}: {final.error}"
+            f"Ingestion of {import_name} ended {final.state} at {steps}{reason}"
         )
     log.info(f"Ingested {import_name}")
     return destination

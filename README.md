@@ -53,9 +53,9 @@ On a fresh environment, materialize the dbt seeds, and any other asset with no p
 
 ### Ingestion
 
-Each `*_dc_ingestion` asset runs after each materialization of its pipeline's `*_dc_export` asset, so an export that fails or is held by a failed blocking check loads nothing into the graph. The asset syncs the bundle into the import's folder in the ingestion bucket, starts the ingestion workflow, and waits up to six hours for it to finish. The materialization fails if the workflow fails, is cancelled or runs past that limit, so a successful one means the graph holds the release.
+Each `*_dc_ingestion` asset runs after each materialization of its pipeline's `*_dc_export` asset, so an export that fails or is held by a failed blocking check loads nothing into the graph. The asset first waits, up to six hours, for any execution of the ingestion workflow that is already ACTIVE, and fails without uploading if one runs on. It then syncs the bundle into the import's folder in the ingestion bucket, starts the workflow, and waits up to six hours for it to finish. The materialization fails if the workflow fails, is cancelled or runs past that limit, so a successful one means the graph holds the release.
 
-Every ingestion rewrites the shared graph, so all of them take the `dc_ingestion` pool and run one at a time. Dagster leaves a pool unlimited until its instance sets a limit: `.dagster_home/dagster.yaml` sets one slot for the local instance, and each Dagster+ deployment needs a limit of 1 on `dc_ingestion` in its concurrency settings.
+Every ingestion rewrites the shared graph, so all of them take the `dc_ingestion` pool and run one at a time. Dagster leaves a pool unlimited until its instance sets a limit, so an ingestion fails before it uploads anything unless the limit is 1. `.dagster_home/dagster.yaml` sets one slot for the local instance, and each Dagster+ deployment needs a limit of 1 on `dc_ingestion` in its concurrency settings.
 
 The identity that starts the ingestion workflow also needs `roles/workflows.viewer`. Each `*_dc_ingestion` asset reads the workflow's definition before it uploads the bundle, and stops if the workflow comes from a Data Commons Platform stack the installed dcp-tools can't start.
 

@@ -1,11 +1,13 @@
-from unittest.mock import patch
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from unittest.mock import MagicMock, patch
 
 import dagster as dg
 import pytest
 
-from dfo_pipelines.orchestration.automation import eager_on_update_of
 from dfo_pipelines.orchestration.dc_ingestion import (
     DC_INGESTION_POOL,
+    PoolLimitError,
     build_dc_ingestion_asset,
 )
 from dfo_pipelines.resources.knowledge_graph import KnowledgeGraphResource
@@ -21,43 +23,98 @@ INGESTIONS_BEFORE_SHARED = {
 }
 
 
+BUNDLE = "data/exports/example/20260101T000000Z"
+DESTINATION = "gs://test-bucket/ingestion/input/example"
+
+
+def _materialize_example(
+    knowledge_graph: KnowledgeGraphResource, instance: dg.DagsterInstance
+) -> tuple[dg.ExecuteInProcessResult, MagicMock]:
+    """Materialize an export and its ingestion, with `ingest_bundle` patched"""
+
+    @dg.asset(group_name="example")
+    def example_dc_export() -> str:
+        return BUNDLE
+
+    example_dc_ingestion = build_dc_ingestion_asset(
+        import_name="example", group="example", title="Example"
+    )
+    with patch(
+        "dfo_pipelines.orchestration.dc_ingestion.ingest_bundle",
+        return_value=DESTINATION,
+    ) as ingest_bundle:
+        result = dg.materialize(
+            [example_dc_export, example_dc_ingestion],
+            resources={"knowledge_graph": knowledge_graph},
+            instance=instance,
+            raise_on_error=False,
+        )
+    return result, ingest_bundle
+
+
+@contextmanager
+def _instance_with_pool_limit(limit: int | None) -> Iterator[dg.DagsterInstance]:
+    """A Dagster instance whose ingestion pool has `limit` slots, or no limit"""
+    with dg.instance_for_test() as instance:
+        if limit is not None:
+            instance.event_log_storage.set_concurrency_slots(DC_INGESTION_POOL, limit)
+        yield instance
+
+
 def test_build_dc_ingestion_asset_ingests_the_bundle_the_export_wrote(
     knowledge_graph: KnowledgeGraphResource,
 ) -> None:
     """Test the ingestion hands the export's directory to `ingest_bundle` under its
     import name, and reports where the bundle was staged"""
-    bundle = "data/exports/example/20260101T000000Z"
-    destination = "gs://test-bucket/ingestion/input/example"
-
-    @dg.asset(group_name="example")
-    def example_dc_export() -> str:
-        return bundle
-
-    example_dc_ingestion = build_dc_ingestion_asset(
-        import_name="example", group="example", title="Example"
-    )
-
-    with patch(
-        "dfo_pipelines.orchestration.dc_ingestion.ingest_bundle",
-        return_value=destination,
-    ) as ingest_bundle:
-        result = dg.materialize(
-            [example_dc_export, example_dc_ingestion],
-            resources={"knowledge_graph": knowledge_graph},
-        )
+    with _instance_with_pool_limit(1) as instance:
+        result, ingest_bundle = _materialize_example(knowledge_graph, instance)
 
     assert result.success
     [ingestion] = result.asset_materializations_for_node("example_dc_ingestion")
     ingest_bundle.assert_called_once()
     args, kwargs = ingest_bundle.call_args
-    assert str(args[0]) == bundle
+    assert str(args[0]) == BUNDLE
     assert kwargs["import_name"] == "example"
     assert kwargs["settings"] == knowledge_graph.settings
     assert ingestion.metadata == {
-        "dagster/uri": dg.TextMetadataValue(destination),
+        "dagster/uri": dg.TextMetadataValue(DESTINATION),
         "import_name": dg.TextMetadataValue("example"),
     }
-    assert example_dc_ingestion.specs_by_key[example_dc_ingestion.key].kinds == {"gcs"}
+    asset = build_dc_ingestion_asset(
+        import_name="example", group="example", title="Example"
+    )
+    assert asset.specs_by_key[asset.key].kinds == {"gcs"}
+
+
+@pytest.mark.parametrize(
+    "instance",
+    [
+        lambda: _instance_with_pool_limit(None),
+        lambda: _instance_with_pool_limit(2),
+        dg.DagsterInstance.ephemeral,
+    ],
+    ids=["no-limit", "two-slots", "storage-without-pools"],
+)
+def test_build_dc_ingestion_asset_refuses_a_pool_that_is_not_one_slot(
+    knowledge_graph: KnowledgeGraphResource,
+    instance: Callable[[], AbstractContextManager[dg.DagsterInstance]],
+) -> None:
+    """Test the ingestion stops before it ingests anything unless the instance
+    limits the ingestion pool to one slot"""
+    with instance() as dagster_instance:
+        result, ingest_bundle = _materialize_example(knowledge_graph, dagster_instance)
+
+    assert not result.success
+    [failure] = [
+        event
+        for event in result.all_events
+        if event.is_step_failure and event.step_key == "example_dc_ingestion"
+    ]
+    error = failure.step_failure_data.error
+    assert error is not None
+    assert error.cause is not None
+    assert error.cause.cls_name == PoolLimitError.__name__
+    ingest_bundle.assert_not_called()
 
 
 EXAMPLE_EXPORT = dg.AssetKey("example_dc_export")
@@ -147,6 +204,41 @@ def test_build_dc_ingestion_asset_runs_after_each_checked_export(
     assert result.get_num_requested(EXAMPLE_INGESTION) == requested
 
 
+def test_build_dc_ingestion_asset_holds_a_new_export_while_an_upstream_runs(
+    knowledge_graph: KnowledgeGraphResource,
+) -> None:
+    """Test a new export requests nothing while an upstream ingestion's run is in
+    progress, and requests its ingestion once when that run ends"""
+    defs = _example_ingestion_definitions(knowledge_graph)
+    with dg.DagsterInstance.ephemeral() as instance:
+        _report_export(instance, check_passed=True)
+        instance.report_runless_asset_event(
+            dg.AssetMaterialization(asset_key=UPSTREAM_INGESTION)
+        )
+        baseline = dg.evaluate_automation_conditions(defs=defs, instance=instance)
+        upstream_run = instance.create_run_for_job(
+            job_def=defs.resolve_implicit_global_asset_job_def(),
+            asset_selection=frozenset({UPSTREAM_INGESTION}),
+            status=dg.DagsterRunStatus.STARTED,
+        )
+
+        _report_export(instance, check_passed=True)
+        during = dg.evaluate_automation_conditions(
+            defs=defs, instance=instance, cursor=baseline.cursor
+        )
+        instance.report_run_failed(upstream_run)
+        after = dg.evaluate_automation_conditions(
+            defs=defs, instance=instance, cursor=during.cursor
+        )
+        settled = dg.evaluate_automation_conditions(
+            defs=defs, instance=instance, cursor=after.cursor
+        )
+
+    assert [
+        tick.get_num_requested(EXAMPLE_INGESTION) for tick in (during, after, settled)
+    ] == [0, 1, 0]
+
+
 def test_every_export_has_an_ingestion_after_the_shared_nodes() -> None:
     """Test each export has an ingestion, which reads its own pipeline's export,
     runs when that export materializes, takes the one ingestion pool, since it
@@ -165,7 +257,10 @@ def test_every_export_has_an_ingestion_after_the_shared_nodes() -> None:
         key = dg.AssetKey(f"{import_name}_dc_ingestion")
         node = graph.get(key)
         export = graph.get(dg.AssetKey(f"{import_name}_dc_export"))
-        assert node.automation_condition == eager_on_update_of(export.key), key
+        assert node.automation_condition is not None, key
+        assert node.automation_condition.get_label() == (
+            f"eager_on_update_of({export.key.to_user_string()})"
+        ), key
         assert node.pools == {DC_INGESTION_POOL}, key
         assert export.is_materializable, key
         assert export.group_name == node.group_name, key

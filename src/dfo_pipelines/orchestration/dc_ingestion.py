@@ -12,6 +12,31 @@ from dfo_pipelines.resources.knowledge_graph import KnowledgeGraphResource
 DC_INGESTION_POOL = "dc_ingestion"
 
 
+class PoolLimitError(RuntimeError):
+    """The Dagster instance does not limit the ingestion pool to one slot."""
+
+
+def require_single_slot_pool(instance: dg.DagsterInstance) -> None:
+    """Raise unless `instance` limits `DC_INGESTION_POOL` to one slot.
+
+    Dagster leaves a pool with no limit unlimited, and Dagster+ reads no limit
+    from this repository, so without this check ingestions run in parallel and
+    nothing says so.
+    """
+    storage = instance.event_log_storage
+    limit = (
+        storage.get_concurrency_info(DC_INGESTION_POOL).limit
+        if storage.supports_global_concurrency_limits
+        else None
+    )
+    if limit != 1:
+        raise PoolLimitError(
+            f"The {DC_INGESTION_POOL!r} pool's limit is {limit}, and ingestions "
+            "need it to be 1. Set the pool's limit to 1 in the deployment's "
+            "concurrency settings (`concurrency.pools` in dagster.yaml locally)."
+        )
+
+
 def build_dc_ingestion_asset(
     *,
     import_name: str,
@@ -42,6 +67,7 @@ def build_dc_ingestion_asset(
         knowledge_graph: KnowledgeGraphResource,
         bundle: str,
     ) -> dg.MaterializeResult:
+        require_single_slot_pool(context.instance)
         destination = ingest_bundle(
             UPath(bundle),
             import_name=import_name,
