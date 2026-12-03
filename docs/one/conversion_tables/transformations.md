@@ -6,15 +6,15 @@ constant prices: an exchange rate for each currency and a US-dollar deflator for
 two tables, each its own import under its own provenance.
 
 - ONE Conversion Tables (DAC) serves OECD data such as the CRS. Its deflators and the rates of the DAC
-  donors' currencies come from the OECD DAC1 table, and every other currency's rate comes from the IMF
-  World Economic Outlook (WEO).
+  donors' currencies for the years DAC1 has come from the OECD DAC1 table, and every other currency's
+  rate, and the donors' rates for later years, come from the IMF World Economic Outlook (WEO).
 - ONE Conversion Tables (IMF) serves IMF and World Bank data. Both its rates and its deflators come from
   the WEO.
 
 Each table is computed by its own models and checked by its own tests, so a DAC1 problem, such as a new
 donor with no node or a failing DAC check, stops the DAC table and leaves the IMF table to publish. The DAC
-table reads the IMF table's rates to fill the currencies DAC1 lacks, so a failure in those rates stops
-both.
+table reads the IMF table's rates to fill the currencies DAC1 lacks and the years after DAC1's latest, so
+a failure in those rates stops both.
 
 Each table has two StatVars. The exchange rate is in units of a currency per US dollar, as an annual
 average, and each observation is about the currency's node, such as `CurrencyEUR`. The US dollar is 1 in
@@ -70,14 +70,17 @@ Andorra and Nauru, whose WEO GDP ratios differ from Germany's and Australia's; T
 publishes to the nearest thousand, too coarse for 1e-6; and Bulgaria, which DAC1 reports in lev through 2025
 although the map gives the euro it adopted in 2026.
 
-## Fill the DAC table's other currencies
+## Fill the DAC table from the IMF rates
 
-DAC1 publishes rates for its donors' currencies only. The DAC table takes the IMF table's rate for every
-other currency, so aid to Kenya converts to Kenyan shillings.
+DAC1 publishes rates for its donors' currencies only, and only up to its latest year. The DAC table takes
+the IMF table's rate for every other currency, so aid to Kenya converts to Kenyan shillings, and for a
+donor's currency in the years after DAC1's latest.
 
-The fill is per currency. A currency DAC1 reports keeps DAC1's rates alone and has no rate in the years
-DAC1 lacks: the years after DAC1's latest, which include every WEO projection year, and the years before
-its donor began reporting. No currency's series mixes the two sources.
+The fill is per currency. A currency DAC1 reports keeps DAC1's rates in every year DAC1 has them, and
+takes the IMF table's rate in the years after DAC1's latest for that currency, which include every WEO
+projection year. It has no rate in the years before its donor began reporting, so a currency's IMF years
+all come after its DAC1 years. From the first year after DAC1's latest, a currency's rate is the IMF
+table's GDP-implied rate, which can differ slightly from DAC1's.
 
 From 1999 each donor's own currency reproduces the OECD's national-currency amounts. Before 1999 the euro
 rate is EU Institutions' ECU rate, while donors' DAC1 euro amounts are their legacy currencies converted
@@ -121,4 +124,6 @@ build fails.
 ## Mark projections
 
 A rate or deflator computed from an IMF projection carries `measurementMethod: IMFProjection`, in the
-same file as the reported values. DAC1 values are all reported.
+same file as the reported values. DAC1 values are all reported. A DAC1 currency's rate after DAC1's latest
+year is an IMF projection only when the WEO projects that year, so a year the WEO reports and DAC1 does not
+yet cover carries no measurement method.

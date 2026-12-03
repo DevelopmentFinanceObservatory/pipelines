@@ -312,17 +312,19 @@ unit_tests:
   - name: dac_observations_fill_per_currency
     model: int_conversion_tables_dac_observations
     description: >
-      The DAC table keeps DAC1's euro and takes the IMF table's shilling. The
-      fill is per currency, so the IMF euro of 2026, a year DAC1 lacks, stays
-      out. A filled projection carries IMFProjection and reported rows carry
-      nothing.
+      The DAC table keeps DAC1's euro in the years DAC1 has and takes the IMF
+      table's euro in the years after DAC1's latest, but not before DAC1's
+      first. It takes the IMF table's shilling in every year. A filled
+      projection carries IMFProjection and reported rows carry nothing.
     given:
       - input: ref('int_conversion_tables_dac_rates')
         rows:
           - {currency: EUR, currency_unit: "dcid:CurrencyEUR", year: 2024, rate: 0.9246, is_estimate: false}
       - input: ref('int_conversion_tables_imf_rates')
         rows:
+          - {currency: EUR, currency_unit: "dcid:CurrencyEUR", year: 2023, rate: 0.9250, is_estimate: false}
           - {currency: EUR, currency_unit: "dcid:CurrencyEUR", year: 2024, rate: 0.9241, is_estimate: false}
+          - {currency: EUR, currency_unit: "dcid:CurrencyEUR", year: 2025, rate: 0.95, is_estimate: false}
           - {currency: EUR, currency_unit: "dcid:CurrencyEUR", year: 2026, rate: 0.9, is_estimate: true}
           - {currency: KES, currency_unit: "dcid:CurrencyKES", year: 2026, rate: 130.0, is_estimate: true}
       - input: ref('int_conversion_tables_dac_deflators')
@@ -337,6 +339,8 @@ unit_tests:
     expect:
       rows:
         - {variable: "dcid:ExchangeRate_CurrencyUnit_ConversionRecipeDAC", date: 2024, observation_about: "dcid:CurrencyEUR", value: 0.9246, unit: "dcid:CurrencyPerUSDollar", measurement_method: null}
+        - {variable: "dcid:ExchangeRate_CurrencyUnit_ConversionRecipeDAC", date: 2025, observation_about: "dcid:CurrencyEUR", value: 0.95, unit: "dcid:CurrencyPerUSDollar", measurement_method: null}
+        - {variable: "dcid:ExchangeRate_CurrencyUnit_ConversionRecipeDAC", date: 2026, observation_about: "dcid:CurrencyEUR", value: 0.9, unit: "dcid:CurrencyPerUSDollar", measurement_method: "dcid:IMFProjection"}
         - {variable: "dcid:ExchangeRate_CurrencyUnit_ConversionRecipeDAC", date: 2026, observation_about: "dcid:CurrencyKES", value: 130.0, unit: "dcid:CurrencyPerUSDollar", measurement_method: "dcid:IMFProjection"}
         - {variable: "dcid:Deflator_EconomicProduction_ConversionRecipeDAC", date: 2024, observation_about: "dcid:DACCountriesTotal", value: 100.0, unit: "dcid:IndexPoint", measurement_method: null}
 
