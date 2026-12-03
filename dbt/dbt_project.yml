@@ -108,6 +108,12 @@ models:
         +meta:
           dagster:
             group: world_bank_ids
+    iati:
+      tables:
+        +schema: iati
+        +meta:
+          dagster:
+            group: iati
 
 seeds:
   dfo_pipelines:
@@ -184,3 +190,10 @@ seeds:
         +meta:
           dagster:
             group: world_bank_ids
+    iati:
+      tables:
+        +schema: iati
+        +quote_columns: true
+        +meta:
+          dagster:
+            group: iati

@@ -1,0 +1,253 @@
+---
+version: 2
+
+sources:
+  - name: iati
+    description: >
+      IATI Tables, the IATI Standard data every publisher has published, one
+      table per element, loaded verbatim with every value as text. An element
+      left empty is null and an attribute left empty is an empty string.
+    tables:
+      - name: raw_tables_metadata
+        description: When the data dump the tables were built from was taken
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_metadata"]
+        columns:
+          - name: data_dump_updated_at
+            data_type: varchar
+            description: When the data dump was taken, UTC, e.g. 2026-12-02 15:03:51
+
+      - name: raw_tables_activity
+        description: Every published activity, one row per copy of it
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_activity"]
+        columns:
+          - name: _link_activity
+            data_type: varchar
+            description: Identifier of this copy of the activity, unique across the tables
+          - name: prefix
+            data_type: varchar
+            description: The IATI Registry name of the publisher whose file holds the activity
+          - name: iatiidentifier
+            data_type: varchar
+            description: The activity's IATI identifier
+          - name: lastupdateddatetime
+            data_type: varchar
+            description: When the publisher last updated the activity, an ISO 8601 datetime
+          - name: dataset
+            data_type: varchar
+            description: The IATI Registry name of the file holding the activity
+          - name: reportingorg_ref
+            data_type: varchar
+            description: Organisation identifier of the reporting organisation
+          - name: reportingorg_secondaryreporter
+            data_type: varchar
+            description: >
+              t when the reporting organisation reports the activity for
+              another organisation, f or null when it is the activity's own
+              reporter
+            data_tests:
+              - accepted_values:
+                  name: iati_secondary_reporter_flags_are_t_or_f
+                  description: >
+                    Only t is excluded, so another way of saying true would let
+                    secondary-reported activities through.
+                  arguments:
+                    values: [t, f]
+          - name: defaultcurrency
+            data_type: varchar
+            description: ISO 4217 code of the currency of values given without one
+          - name: defaultflowtype_code
+            data_type: varchar
+            description: OECD DAC flow type of transactions given without one
+          - name: defaultfinancetype_code
+            data_type: varchar
+            description: OECD DAC finance type of transactions given without one
+
+      - name: raw_tables_transaction
+        description: Every published transaction
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_transaction"]
+        columns:
+          - name: _link
+            data_type: varchar
+            description: Identifier of the transaction, unique across the tables
+          - name: _link_activity
+            data_type: varchar
+            description: Identifier of the copy of the activity the transaction belongs to
+          - name: prefix
+            data_type: varchar
+            description: The IATI Registry name of the publisher whose file holds the transaction
+          - name: transactiontype_code
+            data_type: varchar
+            description: IATI transaction type, 1 to 13, e.g. 3 for a disbursement
+          - name: transactiondate_isodate
+            data_type: varchar
+            description: Date of the transaction, YYYY-MM-DD
+          - name: value
+            data_type: varchar
+            description: Amount of the transaction, in its currency
+          - name: value_currency
+            data_type: varchar
+            description: ISO 4217 code of the value's currency, when it differs from the activity's default
+          - name: value_valuedate
+            data_type: varchar
+            description: Date to convert the value at, YYYY-MM-DD
+          - name: providerorg_ref
+            data_type: varchar
+            description: Organisation identifier of the organisation providing the funds
+          - name: providerorg_narrative
+            data_type: varchar
+            description: Name of the organisation providing the funds
+          - name: flowtype_code
+            data_type: varchar
+            description: OECD DAC flow type
+          - name: financetype_code
+            data_type: varchar
+            description: OECD DAC finance type
+          - name: recipientcountry_code
+            data_type: varchar
+            description: ISO 3166-1 alpha-2 code of the recipient country
+          - name: recipientregion_code
+            data_type: varchar
+            description: Code of the recipient region, in its vocabulary
+          - name: recipientregion_vocabulary
+            data_type: varchar
+            description: Region vocabulary, 1 for OECD DAC regions, which a blank means too
+
+      - name: raw_tables_transaction_aidtype
+        description: The aid types of each transaction
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_transaction_aidtype"]
+        columns:
+          - name: _link_transaction
+            data_type: varchar
+            description: Identifier of the transaction
+          - name: code
+            data_type: varchar
+            description: Aid type, in its vocabulary
+          - name: vocabulary
+            data_type: varchar
+            description: Aid type vocabulary, 1 for OECD DAC types of aid, which a blank means too
+
+      - name: raw_tables_defaultaidtype
+        description: The default aid types of each activity
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_defaultaidtype"]
+        columns:
+          - name: _link_activity
+            data_type: varchar
+            description: Identifier of the copy of the activity
+          - name: code
+            data_type: varchar
+            description: Aid type, in its vocabulary
+          - name: vocabulary
+            data_type: varchar
+            description: Aid type vocabulary, 1 for OECD DAC types of aid, which a blank means too
+
+      - name: raw_tables_relatedactivity
+        description: The activities each activity names as related to it
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_relatedactivity"]
+        columns:
+          - name: _link_activity
+            data_type: varchar
+            description: Identifier of the copy of the activity declaring the relation
+          - name: ref
+            data_type: varchar
+            description: IATI identifier of the related activity
+          - name: type
+            data_type: varchar
+            description: >
+              Relation type, 1 when the related activity is the declaring
+              activity's parent and 2 when it is its child
+
+      - name: raw_tables_sector
+        description: The sectors of each activity
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_sector"]
+        columns:
+          - name: _link_activity
+            data_type: varchar
+            description: Identifier of the copy of the activity
+          - name: vocabulary
+            data_type: varchar
+            description: >
+              Sector vocabulary, 1 for OECD DAC 5-digit purpose codes, which a
+              blank means too, and 2 for 3-digit DAC sectors
+          - name: code
+            data_type: varchar
+            description: Sector, in its vocabulary
+          - name: percentage
+            data_type: varchar
+            description: The share of the activity in the sector, as a percentage
+
+      - name: raw_tables_recipientcountry
+        description: The recipient countries of each activity
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_recipientcountry"]
+        columns:
+          - name: _link_activity
+            data_type: varchar
+            description: Identifier of the copy of the activity
+          - name: code
+            data_type: varchar
+            description: ISO 3166-1 alpha-2 code of the recipient country
+          - name: percentage
+            data_type: varchar
+            description: The share of the activity going to the country, as a percentage
+
+      - name: raw_tables_recipientregion
+        description: The recipient regions of each activity
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_recipientregion"]
+        columns:
+          - name: _link_activity
+            data_type: varchar
+            description: Identifier of the copy of the activity
+          - name: code
+            data_type: varchar
+            description: Code of the recipient region, in its vocabulary
+          - name: vocabulary
+            data_type: varchar
+            description: Region vocabulary, 1 for OECD DAC regions, which a blank means too
+          - name: percentage
+            data_type: varchar
+            description: The share of the activity going to the region, as a percentage
+
+      - name: raw_tables_transaction_sector
+        description: The sectors of each transaction
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_tables_raw_transaction_sector"]
+        columns:
+          - name: _link_transaction
+            data_type: varchar
+            description: Identifier of the transaction
+          - name: vocabulary
+            data_type: varchar
+            description: >
+              Sector vocabulary, 1 for OECD DAC 5-digit purpose codes, which a
+              blank means too, and 2 for 3-digit DAC sectors
+          - name: code
+            data_type: varchar
+            description: Sector, in its vocabulary
