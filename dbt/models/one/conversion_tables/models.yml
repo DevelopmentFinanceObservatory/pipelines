@@ -574,10 +574,10 @@ models:
   - name: int_conversion_tables_dac_observations
     description: >
       Every observation of the DAC table, one row per StatVar, entity and year.
-      Rates fill per currency: a currency DAC1 reports takes DAC1's rate and
-      has no rate in years DAC1 lacks, such as years after DAC1's latest and
-      years before its donor reported, and every other currency takes the IMF table's
-      rate. From 1999 each donor's own currency reproduces the OECD's
+      Rates fill per currency: a currency DAC1 reports takes DAC1's rate in the
+      years DAC1 has, the IMF table's in the years after DAC1's latest, and
+      none in the years before its donor reported, and every other currency
+      takes the IMF table's rate. From 1999 each donor's own currency reproduces the OECD's
       national-currency amounts. Before 1999 the euro rate is EU Institutions'
       ECU rate, while donors' DAC1 euro amounts are legacy currencies at the
       fixed conversion rates.
