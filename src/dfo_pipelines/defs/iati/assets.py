@@ -68,7 +68,7 @@ iati_tables_raw_tables = build_raw_table_assets(
     title="IATI Tables",
     tables=[
         RawTableSpec(
-            asset=f"iati_raw_tables_{table}",
+            asset=f"iati_tables_raw_{table}",
             file_stem=table,
             table=f"raw_tables_{table}",
         )
@@ -134,7 +134,7 @@ iati_bulk_data_raw_tables = build_raw_table_assets(
     title="IATI Bulk Data Service indexes",
     tables=[
         RawTableSpec(
-            asset=f"iati_raw_bulk_data_{index}",
+            asset=f"iati_bulk_data_raw_{index}",
             file_stem=index,
             table=f"raw_bulk_data_{index}",
         )
