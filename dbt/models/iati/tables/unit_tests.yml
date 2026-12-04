@@ -826,3 +826,115 @@ unit_tests:
         - {transaction_link: t3, recipient: "dcid:DACBilateralUnallocated"}
         - {transaction_link: t4, recipient: "dcid:DACBilateralUnallocated"}
         - {transaction_link: t5, recipient: "dcid:DACBilateralUnallocated"}
+
+  - name: mapped_converts_at_the_rate_for_the_year_of_the_transaction_date
+    model: int_iati_transactions_mapped
+    description: >
+      A piece converts at its currency's exchange rate for the year it is
+      dated, not the year of its value date. A currency with no rate that year
+      leaves the piece with no dollar value.
+    given:
+      - input: ref('int_iati_transactions_resolved')
+        rows:
+          - {transaction_link: t1, transaction_date: "2024-03-01", value_date: "2023-12-31", currency: EUR, value: 90}
+          - {transaction_link: t2, transaction_date: "2024-03-01", value_date: "2024-03-01", currency: XDR, value: 90}
+      - input: ref('int_conversion_tables_dac_observations')
+        rows:
+          - {observation_about: "dcid:CurrencyEUR", date: 2023, value: 0.5, unit: "dcid:CurrencyPerUSDollar"}
+          - {observation_about: "dcid:CurrencyEUR", date: 2024, value: 0.9, unit: "dcid:CurrencyPerUSDollar"}
+          - {observation_about: "dcid:CurrencyXDR", date: 2023, value: 0.75, unit: "dcid:CurrencyPerUSDollar"}
+      - input: ref('iati_transaction_types')
+        rows: []
+      - input: ref('code_mapping')
+        rows: []
+    expect:
+      rows:
+        - {transaction_link: t1, year: 2024, value_usd: 100}
+        - {transaction_link: t2, year: 2024, value_usd: null}
+
+  - name: mapped_maps_a_missing_or_unknown_code_to_not_reported
+    model: int_iati_transactions_mapped
+    description: >
+      Each code resolves within its own code system. A code that is missing,
+      or that the ontology holds no node for, is not reported, and a 3-digit
+      sector resolves among the purpose codes.
+    given:
+      - input: ref('int_iati_transactions_resolved')
+        rows:
+          - {transaction_link: t1, flow_type_code: "10", finance_type_code: "110", aid_type_code: C01, sector_code: "122"}
+          - {transaction_link: t2, flow_type_code: null, finance_type_code: "999", aid_type_code: null, sector_code: "99999"}
+      - input: ref('int_conversion_tables_dac_observations')
+        rows: []
+      - input: ref('iati_transaction_types')
+        rows: []
+      - input: ref('code_mapping')
+        rows:
+          - {list: "dcid:CRSTypeOfFlowEnum", property: classificationCode, code: "10", dcid: "dcid:CRSTypeOfFlow10", label: official development assistance (CRS Flow)}
+          - {list: "dcid:CRSTypeOfFinanceEnum", property: classificationCode, code: "110", dcid: "dcid:CRSTypeOfFinance110", label: standard grant (CRS Finance)}
+          - {list: "dcid:CRSCooperationModalityEnum", property: classificationCode, code: C01, dcid: "dcid:CRSCooperationModalityC01", label: project-type interventions (CRS Modality)}
+          - {list: "dcid:CRSPurposeCodeEnum", property: classificationCode, code: "122", dcid: "dcid:CRSPurposeCode122", label: basic health (CRS Purpose)}
+          - {list: "dcid:CRSPurposeCodeEnum", property: classificationCode, code: "110", dcid: "dcid:CRSPurposeCode110", label: education (CRS Purpose)}
+    expect:
+      rows:
+        - {transaction_link: t1, type_of_flow: "dcid:CRSTypeOfFlow10", type_of_finance: "dcid:CRSTypeOfFinance110", cooperation_modality: "dcid:CRSCooperationModalityC01", purpose_code: "dcid:CRSPurposeCode122", purpose_label: basic health (CRS Purpose)}
+        - {transaction_link: t2, type_of_flow: "dcid:NotReported", type_of_finance: "dcid:NotReported", cooperation_modality: "dcid:NotReported", purpose_code: "dcid:NotReported", purpose_label: not reported}
+
+  - name: unified_sums_pieces_that_share_a_statvar_extender_recipient_and_year
+    model: int_iati_unified
+    description: >
+      Two pieces that differ only in their transaction collapse to their sum,
+      and a piece for another recipient stays separate. A sum that rounds to
+      zero cents, and a piece with no dollar value, are left out.
+    given:
+      - input: ref('int_iati_transactions_mapped')
+        rows:
+          - {transaction_link: t1, prefix: p, year: 2024, extender: "dcid:E", recipient: "dcid:R1", population_type: "dcid:FinancialFlow", value_usd: 10.25}
+          - {transaction_link: t2, prefix: p, year: 2024, extender: "dcid:E", recipient: "dcid:R1", population_type: "dcid:FinancialFlow", value_usd: 5.5}
+          - {transaction_link: t3, prefix: p, year: 2024, extender: "dcid:E", recipient: "dcid:R2", population_type: "dcid:FinancialFlow", value_usd: 7}
+          - {transaction_link: t4, prefix: p, year: 2024, extender: "dcid:E", recipient: "dcid:R3", population_type: "dcid:FinancialFlow", value_usd: 3.001}
+          - {transaction_link: t5, prefix: p, year: 2024, extender: "dcid:E", recipient: "dcid:R3", population_type: "dcid:FinancialFlow", value_usd: -3}
+          - {transaction_link: t6, prefix: p, year: 2024, extender: "dcid:E", recipient: "dcid:R4", population_type: "dcid:FinancialFlow", value_usd: null}
+      - input: ref('stat_type_mapping')
+        rows:
+          - {stat_type: "dcid:measuredValue", dcid_segment: null}
+    expect:
+      rows:
+        - {financing_recipient: "dcid:R1", value: 15.75}
+        - {financing_recipient: "dcid:R2", value: 7}
+
+  - name: unified_mints_the_statvar_dcid_and_name
+    model: int_iati_unified
+    description: >
+      The DCID carries the transaction type's properties and each code's node,
+      and the name reads "<flow> <measure> for <purpose> (<finance>,
+      <modality>)".
+    given:
+      - input: ref('int_iati_transactions_mapped')
+        rows:
+          - prefix: p
+            year: 2024
+            extender: "dcid:E"
+            recipient: "dcid:R"
+            iati_transaction_type: "dcid:IATITransactionType3"
+            population_type: "dcid:FinancialFlow"
+            financial_flow_type: "dcid:Disbursement"
+            financial_obligation_type: null
+            netting_basis: "dcid:Gross"
+            measure_name: IATI disbursements
+            type_of_flow: "dcid:CRSTypeOfFlow10"
+            type_of_finance: "dcid:CRSTypeOfFinance110"
+            cooperation_modality: "dcid:NotReported"
+            purpose_code: "dcid:CRSPurposeCode12220"
+            type_of_flow_label: official development assistance (CRS Flow)
+            type_of_finance_label: standard grant (CRS Finance)
+            cooperation_modality_label: null
+            purpose_label: basic health care (CRS Purpose)
+            value_usd: 1
+      - input: ref('stat_type_mapping')
+        rows:
+          - {stat_type: "dcid:measuredValue", dcid_segment: null}
+    expect:
+      rows:
+        - statvar_dcid: "dcid:Amount_FinancialFlow_Gross_Disbursement_IATITransactionType3_CRSTypeOfFlow10_CRSTypeOfFinance110_NotReported_CRSPurposeCode12220_Nominal"
+          statvar_name: Official development assistance IATI disbursements for basic health care (standard grant)
+          constraint_properties: nettingBasis,financialFlowType,iatiTransactionType,crsTypeOfFlow,crsTypeOfFinance,crsCooperationModality,crsPurpose

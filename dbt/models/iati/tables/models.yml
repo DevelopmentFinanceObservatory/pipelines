@@ -334,3 +334,291 @@ models:
           when the piece names none or one with no node
         data_tests:
           - not_null
+
+  - name: int_iati_transactions_mapped
+    description: >
+      The pieces of the IATI transactions in US dollars, with their transaction
+      type and codes mapped to DCIDs. A code that is missing, or that the
+      ontology holds no node for, maps to NotReported.
+    config:
+      contract: {enforced: true}
+      materialized: table
+    data_tests:
+      - dbt_utils.equal_rowcount:
+          name: row_count_matches_int_iati_transactions_resolved
+          description: >
+            The rate, transaction type and code joins are left joins, so this
+            catches a join narrowed to an inner join, and the fan-out of a code
+            mapped to more than one node.
+          arguments:
+            compare_model: ref('int_iati_transactions_resolved')
+    columns:
+      - name: transaction_link
+        data_type: string
+        description: Identifier of the transaction the piece is part of
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher
+      - name: year
+        data_type: integer
+        description: Year of the transaction date
+      - name: transaction_type_code
+        data_type: string
+        description: IATI transaction type, e.g. 3 for a disbursement
+      - name: flow_type_code
+        data_type: string
+        description: OECD DAC flow type, null when neither the transaction nor its activity gives one
+        data_tests:
+          - dbt_utils.relationships_where:
+              name: every_iati_flow_type_maps
+              description: >
+                A flow type the ontology holds no node for is published as not
+                reported, so each one is a mapping to add.
+              config:
+                severity: warn
+              arguments:
+                to: ref('code_mapping')
+                field: code
+                to_condition: "list = 'dcid:CRSTypeOfFlowEnum' and property = 'classificationCode'"
+      - name: finance_type_code
+        data_type: string
+        description: >
+          OECD DAC finance type, null when neither the transaction nor its
+          activity gives one
+        data_tests:
+          - dbt_utils.relationships_where:
+              name: every_iati_finance_type_maps
+              description: >
+                A finance type the ontology holds no node for is published as
+                not reported, so each one is a mapping to add.
+              config:
+                severity: warn
+              arguments:
+                to: ref('code_mapping')
+                field: code
+                to_condition: "list = 'dcid:CRSTypeOfFinanceEnum' and property = 'classificationCode'"
+      - name: aid_type_code
+        data_type: string
+        description: >
+          OECD DAC type of aid, null when neither the transaction nor its
+          activity gives one
+        data_tests:
+          - dbt_utils.relationships_where:
+              name: every_iati_aid_type_maps
+              description: >
+                A type of aid the ontology holds no node for is published as not
+                reported, so each one is a mapping to add.
+              config:
+                severity: warn
+              arguments:
+                to: ref('code_mapping')
+                field: code
+                to_condition: "list = 'dcid:CRSCooperationModalityEnum' and property = 'classificationCode'"
+      - name: sector_code
+        data_type: string
+        description: >
+          OECD DAC purpose code, or 3-digit DAC sector where the transaction
+          gives no purpose code, null when it has no single sector
+        data_tests:
+          - dbt_utils.relationships_where:
+              name: every_iati_sector_maps
+              description: >
+                A sector the ontology holds no node for is published as not
+                reported, so each one is a mapping to add.
+              config:
+                severity: warn
+              arguments:
+                to: ref('code_mapping')
+                field: code
+                to_condition: "list = 'dcid:CRSPurposeCodeEnum' and property = 'classificationCode'"
+      - name: currency
+        data_type: string
+        description: ISO 4217 code of the value's currency
+      - name: value
+        data_type: *double
+        description: The piece's share of the transaction's amount, in its currency
+      - name: extender
+        data_type: string
+        description: DCID of the organisation extending the funds
+      - name: recipient
+        data_type: string
+        description: DCID of the recipient country or region
+      - name: iati_transaction_type
+        data_type: string
+        description: DCID of the IATI transaction type
+      - name: population_type
+        data_type: string
+        description: DCID of the population the transaction type is counted in
+        data_tests:
+          - not_null:
+              name: every_iati_transaction_type_is_mapped
+              description: >
+                A transaction type the staging keeps but the transaction type
+                seed lacks would mint StatVars with no population type.
+      - name: financial_flow_type
+        data_type: string
+        description: DCID of the flow type, null for an obligation
+      - name: financial_obligation_type
+        data_type: string
+        description: DCID of the obligation type, null for a flow
+      - name: netting_basis
+        data_type: string
+        description: DCID of the netting basis, null for an obligation
+      - name: measure_name
+        data_type: string
+        description: What the StatVar's name calls the amounts, e.g. IATI disbursements
+      - name: type_of_flow
+        data_type: string
+        description: DCID of the flow type, NotReported when missing or unmapped
+      - name: type_of_finance
+        data_type: string
+        description: DCID of the type of finance, NotReported when missing or unmapped
+      - name: cooperation_modality
+        data_type: string
+        description: DCID of the aid modality, NotReported when missing or unmapped
+      - name: purpose_code
+        data_type: string
+        description: DCID of the sector, NotReported when missing or unmapped
+      - name: type_of_flow_label
+        data_type: string
+        description: Label of the flow type
+      - name: type_of_finance_label
+        data_type: string
+        description: Label of the type of finance
+      - name: cooperation_modality_label
+        data_type: string
+        description: Label of the aid modality, empty when not reported
+      - name: purpose_label
+        data_type: string
+        description: Label of the sector
+      - name: value_usd
+        data_type: *double
+        description: >
+          The piece's value in US dollars, null when the DAC table has no rate
+          for its currency in the year of its transaction date
+
+  - name: int_iati_transactions_unconverted
+    description: >
+      The pieces left out of the published figures because there is no rate
+      to convert them to US dollars, counted by publisher, currency and year.
+    config:
+      contract: {enforced: true}
+      materialized: table
+    columns:
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher
+      - name: currency
+        data_type: string
+        description: ISO 4217 code of the pieces' currency
+      - name: year
+        data_type: integer
+        description: Year of the pieces' transaction dates
+      - name: piece_count
+        data_type: bigint
+        description: Number of pieces left out
+      - name: value
+        data_type: *double
+        description: Total of the pieces left out, in their currency
+
+  - name: int_iati_unified
+    description: >
+      The IATI transactions in US dollars, summed by year, StatVar, extender,
+      recipient and publisher, with the StatVar's minted DCID and name. A sum
+      that rounds to zero cents is left out.
+    config:
+      contract: {enforced: true}
+      materialized: table
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          name: one_iati_observation_per_statvar_extender_recipient_publisher_and_year
+          description: >
+            Codes that map to the same node, such as a missing code and an
+            unmapped one, must sum into one observation.
+          arguments:
+            combination_of_columns:
+              - statvar_dcid
+              - financing_extender
+              - financing_recipient
+              - prefix
+              - year
+    columns:
+      - name: statvar_dcid
+        data_type: string
+        description: DCID of the StatVar this observation measures
+        data_tests:
+          - not_null
+      - name: statvar_name
+        data_type: string
+        description: Human-readable name of the StatVar this observation measures
+        data_tests:
+          - not_null
+      - name: population_type
+        data_type: string
+        description: DCID of the population the StatVar measures
+      - name: measured_property
+        data_type: string
+        description: DCID of the property the StatVar measures
+      - name: stat_type
+        data_type: string
+        description: Statistical type of the StatVar, measuredValue throughout IATI
+      - name: constraint_properties
+        data_type: string
+        description: >
+          Comma-delimited property names that constrain the StatVar. A
+          dimension that does not apply to a transaction type is left out.
+      - name: netting_basis
+        data_type: string
+        description: DCID of the netting basis, null for an obligation
+      - name: financial_flow_type
+        data_type: string
+        description: DCID of the flow type, null for an obligation
+      - name: financial_obligation_type
+        data_type: string
+        description: DCID of the obligation type, null for a flow
+      - name: iati_transaction_type
+        data_type: string
+        description: DCID of the IATI transaction type
+      - name: type_of_flow
+        data_type: string
+        description: DCID of the flow type, NotReported when missing or unmapped
+      - name: type_of_finance
+        data_type: string
+        description: DCID of the type of finance, NotReported when missing or unmapped
+      - name: cooperation_modality
+        data_type: string
+        description: DCID of the aid modality, NotReported when missing or unmapped
+      - name: purpose_code
+        data_type: string
+        description: DCID of the sector, NotReported when missing or unmapped
+      - name: measurement_qualifier
+        data_type: string
+        description: >
+          DCID qualifying how the value is measured. Every amount is at current
+          prices, so this is nominal throughout.
+      - name: financing_extender
+        data_type: string
+        description: DCID of the organisation extending the funds
+        data_tests:
+          - not_null
+      - name: financing_recipient
+        data_type: string
+        description: DCID of the recipient country or region
+        data_tests:
+          - not_null
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher
+        data_tests:
+          - not_null
+      - name: unit
+        data_type: string
+        description: DCID of the currency the amount is denominated in, always USD
+      - name: year
+        data_type: integer
+        description: Year of the transaction dates
+        data_tests:
+          - not_null
+      - name: value
+        data_type: *double
+        description: The summed amount in US dollars, rounded to cents

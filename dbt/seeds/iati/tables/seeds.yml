@@ -13,3 +13,35 @@ seeds:
     columns:
       - name: prefix
         description: The publisher's name in the IATI Registry, e.g. afd
+
+  - name: iati_transaction_types
+    description: >
+      Each IATI transaction type the DFO holds, with the properties of the
+      StatVars it is published under.
+    config:
+      column_types:
+        transaction_type_code: string
+        iati_transaction_type: string
+        population_type: string
+        financial_flow_type: string
+        financial_obligation_type: string
+        netting_basis: string
+        measure_name: string
+    columns:
+      - name: transaction_type_code
+        description: IATI transaction type code, e.g. 3 for a disbursement
+        data_tests:
+          - unique
+      - name: iati_transaction_type
+        description: DCID of the iatiTransactionType constraint
+      - name: population_type
+        description: DCID of the population type
+      - name: financial_flow_type
+        description: DCID of the financialFlowType constraint, empty for an obligation
+      - name: financial_obligation_type
+        description: DCID of the financialObligationType constraint, empty for a flow
+      - name: netting_basis
+        description: DCID of the nettingBasis constraint, Gross for every flow
+      - name: measure_name
+        description: >
+          What the StatVar's name calls the amounts, e.g. IATI disbursements
