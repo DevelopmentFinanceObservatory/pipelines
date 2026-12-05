@@ -942,7 +942,7 @@ requires-dist = [
     { name = "google-cloud-bigquery", extras = ["bqstorage"], specifier = ">=3.47.0" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "imf-reader", specifier = ">=2.3.0" },
-    { name = "oda-data", specifier = "==2.8.1" },
+    { name = "oda-data", specifier = "==2.9.0" },
     { name = "oda-reader", specifier = ">=1.11.2" },
     { name = "openpyxl", specifier = ">=3.1.0" },
     { name = "pandas", specifier = ">=3.0.5" },
@@ -2184,7 +2184,7 @@ wheels = [
 
 [[package]]
 name = "oda-data"
-version = "2.8.1"
+version = "2.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cachetools" },
@@ -2195,9 +2195,9 @@ dependencies = [
     { name = "pydeflate" },
     { name = "reader" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/53/15/1d8e13aaaa484d524a5507d55989fd434f1ee38d2e274d1ab0542034789c/oda_data-2.8.1.tar.gz", hash = "sha256:964956bd94e53474ba6e76e4cbba8ede8dc01aee27d294af7ff303d2ff306d3b", size = 275465, upload-time = "2026-09-23T02:13:12.731Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4a/a1/c2baa4f9d0d42d903c508e684fd7f0382607aef08c04c3abf0796e4f9846/oda_data-2.9.0.tar.gz", hash = "sha256:9d222809a38fe4ec5ebafd435e8ef24d4134ea40748957df506056d753ecb34f", size = 280466, upload-time = "2026-10-27T18:58:25.463Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2d/ff/cc31c5c0f4ae8abe672ad5eedf4fb34271d8debec346b253887d2927b7f7/oda_data-2.8.1-py3-none-any.whl", hash = "sha256:f3170cc098e951eabf6192bceba66b42f68ad50f18ad4737a77503e16c864a54", size = 294602, upload-time = "2026-09-23T02:13:11.184Z" },
+    { url = "https://files.pythonhosted.org/packages/35/77/7aa4d464d11ba0a835a6d2ac54adc9090b04963daac4e4862ea5518e0651/oda_data-2.9.0-py3-none-any.whl", hash = "sha256:5017a30f50158fc514b94bd8270c78a4607645ea55127715156c9ed6e20dbc88", size = 295026, upload-time = "2026-10-27T18:58:24.206Z" },
 ]
 
 [[package]]
