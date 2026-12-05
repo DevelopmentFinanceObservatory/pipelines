@@ -119,17 +119,7 @@ jobs:
         run: uv run dbt parse --project-dir dbt/ --profiles-dir dbt/
 
       - name: Run tests
-        run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term --ignore=tests/defs/dbt_ingest/test_defs.py
-
-      # The upload feeds only the advisory `coverage` job, so it cannot fail a required job.
-      - name: Upload coverage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        continue-on-error: true
-        with:
-          name: coverage-test
-          path: coverage.xml
-          if-no-files-found: error
-          retention-days: 7
+        run: uv run pytest --ignore=tests/defs/dbt_ingest/test_defs.py
 
   # Builds the dbt models, then materializes them through Dagster in the row-count test.
   dbt-build:
@@ -196,16 +186,7 @@ jobs:
             --exclude resource_type:test
 
       - name: Run the row-count test
-        run: uv run pytest --cov='src/dfo_pipelines' --cov-report=xml --cov-report=term tests/defs/dbt_ingest/test_defs.py
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        continue-on-error: true
-        with:
-          name: coverage-dbt-build
-          path: coverage.xml
-          if-no-files-found: error
-          retention-days: 7
+        run: uv run pytest tests/defs/dbt_ingest/test_defs.py
 
   # The one check the rulesets should require in place of `lint`, `test` and
   # `dbt-build`: it fails unless all three succeeded, so a skipped, cancelled or
@@ -223,39 +204,3 @@ jobs:
         run: |
           echo "$RESULTS"
           jq -e 'all(. == "success")' <<< "$RESULTS"
-
-  # Advisory and outside `ci`, so a Codecov outage or failure cannot block a merge.
-  # It runs for pull requests from this repository's own branches except
-  # Dependabot's, since fork and Dependabot runs get no OIDC token. OIDC needs no
-  # stored secret, and the `id-token` grant sits on this job alone, which uploads
-  # the coverage reports the other jobs wrote. The checkout lets Codecov
-  # map report paths to the repository's files.
-  coverage:
-    if: >-
-      github.event.pull_request.draft != true
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.user.login != 'dependabot[bot]'
-    needs: [test, dbt-build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-
-      # Each artifact lands in a directory named after it.
-      - name: Download coverage reports
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: coverage-*
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v6.0.2
-        with:
-          files: coverage-test/coverage.xml,coverage-dbt-build/coverage.xml
-          disable_search: true
-          use_oidc: true
-          fail_ci_if_error: true
