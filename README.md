@@ -91,6 +91,9 @@ uv run ty check
 
 # Lint SQL
 uv run --env-file .env sqlfluff lint dbt/models
+
+# Audit the GitHub workflows
+uv run zizmor --offline .github
 ```
 
 ### Pre-commit hooks
