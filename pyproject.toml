@@ -41,9 +41,9 @@ dev = [
     "dagster-dg-cli",
     "dagster-webserver",
     "pytest>=8.0.0",
-    "pytest-cov>=4.1.0",
     "ty>=0.0.63",
     "ruff>=0.8.0",
+    "zizmor>=1.33.1",
     "pre-commit>=3.0.0",
     "sqlfluff>=4.2.2",
     "duckdb>=1.5.5",
@@ -72,7 +72,6 @@ exclude = [
     "dist",
     "*.egg-info",
     ".pytest_cache",
-    "htmlcov",
 ]
 
 [tool.ruff.lint]
@@ -136,28 +135,19 @@ possibly-unresolved-reference = "ignore"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
-addopts = "-v --cov=src/dfo_pipelines --cov-report=term --cov-report=xml"
+addopts = "-v"
 
-[tool.coverage.run]
-source = ["src"]
-branch = true
-omit = [
-    "*/tests/*",
-    "*/__pycache__/*",
-]
-
-[tool.coverage.report]
-exclude_lines = [
-    "pragma: no cover",
-    "def __repr__",
-    "def __str__",
-    "raise AssertionError",
-    "raise NotImplementedError",
-    "if __name__ == .__main__.:",
-    "if TYPE_CHECKING:",
-]
-show_missing = true
-precision = 2
+[tool.uv]
+required-version = ">=0.9.17"
+# uv resolves only distributions uploaded at least seven days ago, matching
+# Dependabot's cooldown. A security fix or a first-party release younger than that
+# needs `exclude-newer-package = { <name> = false }` until it ages past the gate.
+# Git sources (dfo-ontology) are outside the gate.
+exclude-newer = "7 days"
+# datacommons-db (via dcp-tools -> datacommons-admin) declares `setuptools<=80.0.0`
+# and does not import setuptools. 80.0.0 carries advisories fixed in 83.0.0 and 84.1.0.
+# Remove the override once datacommons-db drops the pin.
+override-dependencies = ["setuptools>=84.1.0"]
 
 [tool.uv.sources]
 dfo-ontology = { git = "https://github.com/DevelopmentFinanceObservatory/ontology", rev = "56a4d77084ab15f0814bdaae1dc39d5d97ee6355" }

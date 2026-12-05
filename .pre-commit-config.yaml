@@ -8,7 +8,7 @@
 # Test fixtures are data compared byte for byte, so the hooks that rewrite files
 # skip them, while the ones that only check still run.
 
-# Ruff, ty and sqlfluff are local hooks run through uv, at their uv.lock versions.
+# Ruff, ty, sqlfluff and zizmor are local hooks run through uv, at their uv.lock versions.
 # CI runs every hook on every file.
 
 repos:
@@ -32,7 +32,7 @@ repos:
   # Core hygiene, JSON/YAML/TOML, security
   # ---------------------------------------------------------------------------
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       # Whitespace & endings
       - id: trailing-whitespace
@@ -110,7 +110,7 @@ repos:
   # Spelling (docs + code comments)
   # ---------------------------------------------------------------------------
   - repo: https://github.com/codespell-project/codespell
-    rev: v2.4.2
+    rev: 2ccb47ff45ad361a21071a7eedda4c37e6ae8c5a  # frozen: v2.4.2
     hooks:
       - id: codespell
         args: [--write-changes]
@@ -127,21 +127,29 @@ repos:
   # GitHub Actions linting
   # ---------------------------------------------------------------------------
   - repo: https://github.com/rhysd/actionlint
-    rev: v1.7.12
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
     hooks:
       - id: actionlint
+  - repo: local
+    hooks:
+      - id: zizmor
+        name: zizmor
+        language: system
+        entry: uv run zizmor --offline .github
+        files: ^\.github/
+        pass_filenames: false
 
   # ---------------------------------------------------------------------------
   # Markdown formatting (GFM + front matter)
   # ---------------------------------------------------------------------------
   - repo: https://github.com/hukkin/mdformat
-    rev: 1.0.0
+    rev: 82912cdaea4fb830f751504486a7879c70526547  # frozen: 1.0.0
     hooks:
       - id: mdformat
         args: [--number]
         additional_dependencies:
-          - mdformat-gfm
-          - mdformat-frontmatter
+          - mdformat-gfm==1.0.0
+          - mdformat-frontmatter==2.2.0
         exclude: ^tests/.*/fixtures/
         # Example: limit to docs if desired
         # files: ^(README\.md|docs/|.*/README\.md)$
