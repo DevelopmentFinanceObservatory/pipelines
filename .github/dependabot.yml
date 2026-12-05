@@ -38,6 +38,9 @@ updates:
       # covers ODA only; the move is tracked in #240.
       - dependency-name: oda-data
         update-types: [version-update:semver-major]
+      # uv-build is the build backend; its requirement caps are widened by hand,
+      # because each release would otherwise open one ungrouped PR per project.
+      - dependency-name: uv-build
   - package-ecosystem: pre-commit
     directory: /
     schedule:
