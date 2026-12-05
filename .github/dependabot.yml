@@ -7,7 +7,16 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      github-actions:
+      github-actions-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ['*']
+      github-actions-major:
+        applies-to: version-updates
+        update-types: [major]
+        patterns: ['*']
+      github-actions-security:
+        applies-to: security-updates
         patterns: ['*']
   - package-ecosystem: uv
     directory: /
@@ -16,7 +25,16 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      uv:
+      uv-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ['*']
+      uv-major:
+        applies-to: version-updates
+        update-types: [major]
+        patterns: ['*']
+      uv-security:
+        applies-to: security-updates
         patterns: ['*']
   - package-ecosystem: pre-commit
     directory: /
@@ -25,5 +43,14 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      pre-commit:
+      pre-commit-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ['*']
+      pre-commit-major:
+        applies-to: version-updates
+        update-types: [major]
+        patterns: ['*']
+      pre-commit-security:
+        applies-to: security-updates
         patterns: ['*']
