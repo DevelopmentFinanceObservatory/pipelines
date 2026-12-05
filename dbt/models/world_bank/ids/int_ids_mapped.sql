@@ -10,7 +10,7 @@ with series as (
         series_code_pos_2 as measure,
         series_code_pos_3 as category,
         series_code_pos_4 as sector,
-        series_code_pos_5 as suffix
+        series_code_pos_5 as series_suffix
     from {{ ref("int_ids_unified") }}
 ),
 
@@ -118,7 +118,7 @@ resolved as (
     -- in position 4 (with a trailing DT marker behind it, that means debtor
     -- reporting system).
     left join {{ ref("ids_unit_mapping") }} as suffix_units
-        on series.suffix = suffix_units.code and suffix_units.role = 'unit'
+        on series.series_suffix = suffix_units.code and suffix_units.role = 'unit'
     left join {{ ref("ids_unit_mapping") }} as sector_units
         on series.sector = sector_units.code and sector_units.role = 'unit'
     left join {{ ref("ids_unit_mapping") }} as denominators
