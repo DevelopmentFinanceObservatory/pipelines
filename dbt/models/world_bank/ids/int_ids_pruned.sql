@@ -49,7 +49,7 @@ averages_without_commitments as (
         and coalesce(commitments.value, 0) = 0
 )
 
-select staged.*
+select staged.*  -- noqa: AM04
 from {{ ref("stg_ids") }} as staged
 inner join series_state
     on

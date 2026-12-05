@@ -15,9 +15,6 @@ updates:
         applies-to: version-updates
         update-types: [major]
         patterns: ['*']
-      github-actions-security:
-        applies-to: security-updates
-        patterns: ['*']
   - package-ecosystem: uv
     directory: /
     schedule:
@@ -36,6 +33,11 @@ updates:
       uv-security:
         applies-to: security-updates
         patterns: ['*']
+    ignore:
+      # oda-data 3 removes the API imputed_multilateral_sectors uses and
+      # covers ODA only; the move is tracked in #240.
+      - dependency-name: oda-data
+        update-types: [version-update:semver-major]
   - package-ecosystem: pre-commit
     directory: /
     schedule:
@@ -50,7 +52,4 @@ updates:
       pre-commit-major:
         applies-to: version-updates
         update-types: [major]
-        patterns: ['*']
-      pre-commit-security:
-        applies-to: security-updates
         patterns: ['*']
