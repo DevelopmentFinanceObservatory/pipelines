@@ -16,7 +16,8 @@ publisher's files on the day of the snapshot.
 ## Select publishers
 
 Any organisation can publish IATI data. The dataset holds the publishers the DFO has
-vetted. An activity a publisher reports on another organisation's behalf, marked as
+vetted, and holds back any whose data is almost certainly wrong until the publisher
+corrects it. An activity a publisher reports on another organisation's behalf, marked as
 secondary reported, is left out, since it is that organisation's to report. Where a
 publisher repeats an activity across its files, the copy updated last is kept.
 
