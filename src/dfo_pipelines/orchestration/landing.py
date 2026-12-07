@@ -35,13 +35,15 @@ def _latest_observation(
     """The source's latest observation
 
     Raises:
-        ValueError: If the source has no observation with a data version.
+        dagster.Failure: If the source has no observation with a data version, with
+            retries refused, since retrying cannot observe the source.
     """
     record = instance.get_latest_data_version_record(source.key, is_source=True)
     observation = record.asset_observation if record else None
     if observation is None or observation.data_version is None:
-        raise ValueError(
-            f"{source.key.to_user_string()} has no observation; observe it first"
+        raise dg.Failure(
+            f"{source.key.to_user_string()} has no observation; observe it first",
+            allow_retries=False,
         )
     return Observation(
         data_version=observation.data_version,

@@ -463,13 +463,18 @@ def test_build_landing_asset_gives_the_fetch_the_latest_observation(
 def test_build_landing_asset_fails_before_its_source_is_observed(
     tmp_path: Path,
 ) -> None:
-    """Test the asset refuses to fetch while its source has no observation, and
-    writes nothing"""
-    with pytest.raises(
-        ValueError, match="example_source has no observation; observe it first"
-    ):
-        materialize_landing(build_example(fetch_rows(1)), tmp_path)
+    """Test the asset refuses to fetch while its source has no observation, without
+    retrying, and writes nothing"""
+    asset = build_example(fetch_rows(1), retry_policy=dg.RetryPolicy(max_retries=2))
 
+    result = materialize_landing(asset, tmp_path, raise_on_error=False)
+
+    assert not result.success
+    (failure,) = result.get_step_failure_events()
+    assert "example_source has no observation; observe it first" in str(
+        failure.step_failure_data.error
+    )
+    assert not [event for event in result.all_events if event.is_step_up_for_retry]
     assert not (tmp_path / "landing").exists()
 
 
