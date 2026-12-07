@@ -2,3 +2,7 @@ dcid,name,description,url
 dcid:OECDTermsAndConditions,OECD Terms and Conditions,Data available under the OECD Terms and Conditions.,https://www.oecd.org/en/about/terms-conditions.html
 dcid:InternationalMonetaryFundCopyrightAndUsage,IMF Copyright and Usage,Data available under the IMF Copyright and Usage terms.,https://www.imf.org/en/about/copyright-and-terms
 dcid:DFOCiteAndLicense,DFO Cite and Licence,Data available under the Development Finance Observatory's Cite and Licence terms.,https://developmentfinance.org/docs/about/cite-and-licence
+dcid:OpenDataCommonsPublicDomainDedicationAndLicense,Open Data Commons Public Domain Dedication and License,Data dedicated to the public domain under the Open Data Commons Public Domain Dedication and License.,https://opendatacommons.org/licenses/pddl/1-0/
+dcid:UKOpenGovernmentLicence,UK Open Government Licence,Data available under the UK Open Government Licence.,https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+dcid:IATIOtherAttributionLicense,Other (Attribution),"Data an IATI publisher declares open on condition of attribution, under terms it does not name.",https://dashboard.iatistandard.org/exploring-data/licenses/
+dcid:IATIOtherOpenLicense,Other (Open),"Data an IATI publisher declares open, under terms it does not name.",https://dashboard.iatistandard.org/exploring-data/licenses/

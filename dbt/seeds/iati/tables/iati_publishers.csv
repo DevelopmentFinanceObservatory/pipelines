@@ -1,110 +1,110 @@
-prefix
-adsb
-aecid
-afd
-afdb
-aics
-ausgov
-be-dgd
-beis
-bii
-bmz
-britishcouncil
-cbu_hmrc
-cefas
-cerf
-cgiar
-cif
-danida
-dcms
-defra_transparency
-desnz
-dfc
-dfe
-dggf_financing_local_smes
-dhs
-dhsc
-dit
-doc
-dod
-doe
-doi
-doj
-dol
-dot
-dsit
-dwp
-ec-echo
-ec-fpi
-ec-intpa
-ec-near
-eib
-enabel
-epa
-fao
-fcdo
-finland_mfa
-fo_germany
-ftc
-gac-amc
-gavi
-gcf
-gef
-gggi
-giz
-hhs
-hmtfitb
-homeoffice
-iaf
-icmp
-idrccrdi
-ifad
-ilo
-imf
-irishaid
-isdb
-itc
-jica
-jncc
-kad
-ksrelief291
-mfat
-mhclg
-mhra
-millenniumchallenge
-minbuza_nl
-mofaic_uae
-norad
-odakorea
-peace
-pidg
-rvo
-scottish_government
-sdc_ch
-si-mfa
-sida
-slovakaid
-state
-theglobalfund
-treasury
-ukmod
-un-environment
-unaids
-uncdf
-unctad
-undco
-undp
-unfpa
-unhcr
-unicef
-unido
-unpf
-unrwa
-unw
-usadf
-usaid
-usda
-ustda
-wfp
-who
-worldbank
+prefix,provenance_dcid,name,organisation_identifier,default_licence_code
+adsb,IATIAtradiusDutchStateBusiness,Atradius Dutch State Business,NL-KVK-33226495,other-open
+aecid,IATISpanishAgencyForInternationalDevelopmentCooperation,Spanish Agency for International Development Cooperation (AECID),XM-DAC-50-21,odc-by
+afd,IATIAgenceFrancaiseDeDeveloppement,Agence Française de Développement,FR-3,other-open
+afdb,IATIAfricanDevelopmentBank,African Development Bank,XM-DAC-46002,cc-by
+aics,IATIAICSAgenziaItalianaPerLaCooperazioneAlloSviluppo,AICS - Agenzia Italiana per la Cooperazione allo Sviluppo / Italian Agency for Cooperation and Development,XM-DAC-6-4,cc-by
+ausgov,IATIAustraliaDepartmentOfForeignAffairsAndTrade,Australia - Department of  Foreign Affairs and Trade,AU-5,other-at
+be-dgd,IATIBelgianDevelopmentCooperation,Belgian Development Cooperation,XM-DAC-2-10,odc-pddl
+beis,IATIUKDepartmentForBusinessEnergyAndIndustrialStrategy,"UK - Department for Business, Energy and Industrial Strategy (BEIS)",GB-GOV-13,uk-ogl
+bii,IATIBritishInternationalInvestmentPlc,British International Investment plc,GB-COH-03877777,cc-by
+bmz,IATIGermanyMinistryForEconomicCooperationAndDevelopment,Germany - Ministry for Economic Cooperation and Development,DE-1,cc-by
+britishcouncil,IATIBritishCouncil,British Council,GB-CHC-209131,other-open
+cbu_hmrc,IATIHMRevenueAndCustoms,HM Revenue and Customs,GB-GOV-11,uk-ogl
+cefas,IATICentreForEnvironmentFisheriesAndAquacultureScience,"Centre for Environment, Fisheries and Aquaculture Science (Cefas)",GB-GOR-EA53,odc-pddl
+cerf,IATIUnitedNationsCentralEmergencyResponseFund,United Nations Central Emergency Response Fund (CERF),XM-OCHA-CERF,odc-by
+cgiar,IATICGIAR,CGIAR,XM-DAC-47015,cc-by
+cif,IATIClimateInvestmentFunds,Climate Investment Funds,47135,other-at
+danida,IATIDenmarkMinistryOfForeignAffairsDanida,"Denmark - Ministry of Foreign Affairs, Danida",XM-DAC-3-1,other-at
+dcms,IATIUKDepartmentForDigitalCultureMediaAndSport,"UK - Department for Digital, Culture, Media and Sport",GB-GOV-12,uk-ogl
+defra_transparency,IATIUKDepartmentForEnvironmentFoodAndRuralAffairs,"UK - Department for Environment, Food and Rural Affairs",GB-GOV-7,odc-odbl
+desnz,IATIUKDepartmentForEnergySecurityAndNetZero,"UK Department for Energy, Security and Net Zero",GB-GOV-25,uk-ogl
+dfc,IATIUnitedStatesInternationalDevelopmentFinanceCorporation,United States International Development Finance Corporation,US-GOV-22,cc-zero
+dfe,IATIUKDepartmentForEducation,UK – Department for Education,GB-GOV-14,other-open
+dggf_financing_local_smes,IATIStichtingFondsbeheerDGGFLokaalMKB,Stichting fondsbeheer DGGF lokaal MKB,NL-KVK-61172863,cc-zero
+dhs,IATIUnitedStatesDepartmentOfHomelandSecurity,United States Department of Homeland Security,US-GOV-19,cc-zero
+dhsc,IATIUKDepartmentOfHealthAndSocialCare,UK - Department of Health and Social Care (DHSC),GB-GOV-10,uk-ogl
+dit,IATIDepartmentForInternationalTrade,Department for International Trade,GB-GOV-15,uk-ogl
+doc,IATIUnitedStatesDepartmentOfCommerce,United States Department of Commerce,US-GOV-16,cc-zero
+dod,IATIUnitedStatesDepartmentOfDefense,United States Department of Defense,US-GOV-7,cc-zero
+doe,IATIUnitedStatesDepartmentOfEnergy,United States Department of Energy,US-GOV-20,cc-zero
+doi,IATIUnitedStatesDepartmentOfInterior,United States Department of Interior,US-GOV-9,cc-zero
+doj,IATIUnitedStatesDepartmentOfJustice,United States Department of Justice,US-GOV-15,cc-zero
+dol,IATIUnitedStatesDepartmentOfLabor,United States Department of Labor,US-GOV-17,cc-zero
+dot,IATIUnitedStatesDepartmentOfTransportation,United States Department of Transportation,US-GOV-26,cc-zero
+dsit,IATIUKDepartmentOfScienceInnovationAndTechnology,"UK - Department of Science, Innovation and Technology",GB-GOV-26,uk-ogl
+dwp,IATIUKDepartmentForWorkAndPensions,UK - Department for Work and Pensions,GB-GOV-9,other-pd
+ec-echo,IATIEuropeanCommissionHumanitarianAidCivilProtection,European Commission - Humanitarian Aid & Civil Protection,XI-IATI-EC_ECHO,other-at
+ec-fpi,IATIEuropeanCommissionServiceForForeignPolicyInstruments,European Commission - Service for Foreign Policy Instruments,XI-IATI-EC_FPI,other-at
+ec-intpa,IATIEuropeanCommissionInternationalPartnerships,European Commission - International Partnerships,XI-IATI-EC_INTPA,other-at
+ec-near,IATIEuropeanCommissionNeighbourhoodAndEnlargementNegotiations,European Commission - Neighbourhood and Enlargement Negotiations,XI-IATI-EC_NEAR,other-at
+eib,IATIEuropeanInvestmentBank,European Investment Bank,XM-DAC-918-3,other-at
+enabel,IATIEnabelBelgianAgencyForInternationalCooperation,Enabel - Belgian agency for international cooperation,BE-BCE_KBO-0264814354,odc-pddl
+epa,IATIUnitedStatesEnvironmentalProtectionAgency,United States Environmental Protection Agency,US-GOV-32,cc-zero
+fao,IATIFoodAndAgricultureOrganizationOfTheUnitedNations,Food and Agriculture Organization of the United Nations (FAO),XM-DAC-41301,cc-by
+fcdo,IATIUKForeignCommonwealthAndDevelopmentOffice,"UK - Foreign, Commonwealth and Development Office",GB-GOV-1,uk-ogl
+finland_mfa,IATIFinlandMinistryForForeignAffairs,Finland - Ministry for Foreign Affairs,FI-3,other-at
+fo_germany,IATIGermanyFederalForeignOffice,Germany - Federal Foreign Office,XM-DAC-5-7,cc-by
+ftc,IATIUnitedStatesFederalTradeCommission,United States Federal Trade Commission,US-GOV-23,cc-zero
+gac-amc,IATICanadaGlobalAffairsCanada,Canada - Global Affairs Canada | Affaires mondiales Canada,CA-3,other-at
+gavi,IATIGaviTheVaccineAlliance,"Gavi, the vaccine alliance",47122,cc-by
+gcf,IATIGreenClimateFund,Green Climate Fund,XM-DAC-41317,cc-zero
+gef,IATIGEFSecretariat,GEF Secretariat,XI-BRIDGE-6385676864,cc-by
+gggi,IATIGlobalGreenGrowthInstitute,Global Green Growth Institute (GGGI),XM-DAC-47136,odc-by
+giz,IATIGermanyGIZNonBMZ,Germany GIZ Non BMZ,XM-DAC-5-52,other-at
+hhs,IATIUnitedStatesHealthAndHumanServices,United States Health and Human Services,US-GOV-14,cc-zero
+hmtfitb,IATIHMTreasury,HM Treasury,GB-GOV-2,uk-ogl
+homeoffice,IATIUKHomeOffice,UK - Home Office,GB-GOV-6,uk-ogl
+iaf,IATIInterAmericanFoundation,Inter-American Foundation,US-GOV-21,cc-zero
+icmp,IATIInternationalCommissionOnMissingPersons,International Commission on Missing Persons,XM-DAC-47149,cc-by
+idrccrdi,IATICanadaInternationalDevelopmentResearchCentre,Canada - International Development Research Centre/Centre de recherches pour le développement international,XM-DAC-301-2,odc-by
+ifad,IATIInternationalFundForAgriculturalDevelopment,International Fund for Agricultural Development (IFAD),XM-DAC-41108,other-at
+ilo,IATIInternationalLabourOrganization,International Labour Organization (ILO),XM-DAC-41302,cc-by
+imf,IATIInternationalMonetaryFund,International Monetary Fund,XM-DAC-43000,cc-by
+irishaid,IATIIrelandDepartmentOfForeignAffairs,Ireland - Department of Foreign Affairs,XM-DAC-21-1,cc-zero
+isdb,IATIIslamicDevelopmentBank,Islamic Development Bank,XM-DAC-46025,cc-by
+itc,IATIInternationalTradeCentre,International Trade Centre (ITC),XM-DAC-45001,odc-pddl
+jica,IATIJapanInternationalCooperationAgency,Japan International Cooperation Agency (JICA),XM-DAC-701-8,cc-by-sa
+jncc,IATIJointNatureConservationCommittee,Joint Nature Conservation Committee,GB-COH-05380206,uk-ogl
+kad,IATIKadasterInternational,Kadaster International,NL-KVK-08215619-201210000,cc-by
+ksrelief291,IATIKingSalmanHumanitarianAidAndReliefCentre,King Salman Humanitarian Aid and Relief Centre,XM-OCHA-HPC6770,cc-by
+mfat,IATINewZealandMinistryOfForeignAffairsAndTradeNewZealandAidProgramme,New Zealand - Ministry of Foreign Affairs and Trade - New Zealand Aid Programme,NZ-1,odc-pddl
+mhclg,IATIMinistryForHousingCommunitiesAndLocalGovernment,Ministry for Housing Communities and Local Government,GB-GOV-27,cc-by
+mhra,IATIMedicinesAndHealthcareProductsRegulatoryAgency,Medicines and Healthcare products Regulatory Agency (MHRA),GB-GOV-28,uk-ogl
+millenniumchallenge,IATIMillenniumChallengeCorporation,Millennium Challenge Corporation,US-GOV-18,other-pd
+minbuza_nl,IATINetherlandsMinistryOfForeignAffairs,Netherlands - Ministry of Foreign Affairs,XM-DAC-7,cc-zero
+mofaic_uae,IATIMinistryOfForeignAffairsUnitedArabEmirates,Ministry of Foreign Affairs - United Arab Emirates (UAE),XM-DAC-576,odc-pddl
+norad,IATINorwayNoradAndMFA,Norway - Norad and MFA,NO-BRC-971277882,other-at
+odakorea,IATIRepublicOfKorea,Republic of Korea,KR-GOV-010,other-pd
+peace,IATIPeaceCorp,Peace Corp,US-GOV-10,cc-zero
+pidg,IATIPrivateInfrastructureDevelopmentGroup,Private Infrastructure Development Group,XM-DAC-47086,odc-odbl
+rvo,IATINetherlandsEnterpriseAgency,Netherlands Enterprise Agency (RVO),NL-KVK-27378529,odc-pddl
+scottish_government,IATIUKScottishGovernment,UK - Scottish Government,GB-GOV-21,uk-ogl
+sdc_ch,IATISwitzerlandSwissAgencyForDevelopmentAndCooperation,Switzerland - Swiss Agency for Development and Cooperation (SDC),CH-4,odc-pddl
+si-mfa,IATISloveniaMinistryOfForeignAffairs,Slovenia - Ministry of Foreign Affairs,XM-DAC-61-2,cc-zero
+sida,IATISwedenThroughSwedishInternationalDevelopmentCooperationAgency,"Sweden, through Swedish International Development Cooperation Agency (Sida)",SE-0,other-pd
+slovakaid,IATIMinistryOfForeignAndEuropeanAffairsOfTheSlovakRepublic,Ministry of Foreign and European Affairs of the Slovak Republic,XM-DAC-69-1,cc-by
+state,IATIUnitedStatesDepartmentOfState,United States Department of State,US-GOV-11,cc-zero
+theglobalfund,IATIGlobalFundToFightAIDSTuberculosisAndMalaria,"The Global Fund to Fight AIDS, Tuberculosis and Malaria",47045,cc-by
+treasury,IATIUnitedStatesDepartmentOfTheTreasury,United States Department of the Treasury,US-GOV-6,cc-zero
+ukmod,IATIUKMinistryOfDefence,UK - Ministry of Defence,GB-GOV-8,uk-ogl
+un-environment,IATIUnitedNationsEnvironmentProgramme,United Nations Environment Programme (UNEP),XM-DAC-41116,odc-by
+unaids,IATIUnitedNationsJointProgrammeOnHIVAndAIDSSecretariat,United Nations Joint Programme on HIV and AIDS Secretariat (UNAIDS),XM-DAC-41110,cc-by
+uncdf,IATIUnitedNationsCapitalDevelopmentFund,United Nations Capital Development Fund,XM-DAC-41111,odc-pddl
+unctad,IATIUNTradeAndDevelopment,UN Trade and Development,XM-DAC-962,other-open
+undco,IATIUnitedNationsDevelopmentCoordinationOffice,United Nations Development Coordination Office,XM-DAC-41149,cc-by
+undp,IATIUnitedNationsDevelopmentProgramme,United Nations Development Programme (UNDP),XM-DAC-41114,cc-by
+unfpa,IATIUnitedNationsPopulationFund,United Nations Population Fund,XM-DAC-41119,other-at
+unhcr,IATIUnitedNationsHighCommissionerForRefugees,United Nations High Commissioner for Refugees (UNHCR),XM-DAC-41121,cc-by
+unicef,IATIUnitedNationsChildrensFund,United Nations Children's Fund (UNICEF),XM-DAC-41122,cc-by
+unido,IATIUnitedNationsIndustrialDevelopmentOrganization,United Nations Industrial Development Organization (UNIDO),XM-DAC-41123,cc-by
+unpf,IATIUNPooledFunds,UN Pooled Funds,XI-IATI-UNPF,odc-pddl
+unrwa,IATIUnitedNationsReliefAndWorksAgencyForPalestineRefugeesInTheNearEast,The United Nations Relief and Works Agency for Palestine Refugees in the Near East (UNRWA),XM-DAC-41130,cc-by
+unw,IATIUNWomen,UN Women,XM-DAC-41146,other-at
+usadf,IATIUnitedStatesAfricanDevelopmentFoundation,United States African Development Foundation,US-GOV-13,cc-zero
+usaid,IATIUnitedStatesAgencyForInternationalDevelopment,United States Agency for International Development (USAID),US-GOV-1,cc-zero
+usda,IATIUnitedStatesDepartmentOfAgriculture,United States Department of Agriculture,US-GOV-2,cc-zero
+ustda,IATIUnitedStatesTradeAndDevelopmentAgency,United States Trade and Development Agency,US-GOV-12,cc-zero
+wfp,IATIUnitedNationsWorldFoodProgramme,United Nations World Food Programme (WFP),XM-DAC-41140,cc-by
+who,IATIWorldHealthOrganization,World Health Organization (WHO),XM-DAC-928,cc-by
+worldbank,IATIWorldBank,The World Bank,44000,other-at

@@ -1,0 +1,53 @@
+---
+version: 2
+
+sources:
+  - name: iati_bulk_data
+    description: >
+      The IATI Bulk Data Service's indexes of the IATI Registry, one row per
+      entry, loaded as published. A field left empty is an empty string.
+    schema: iati
+    tables:
+      - name: raw_bulk_data_datasets
+        description: Every file registered on the IATI Registry
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_bulk_data_raw_datasets"]
+        columns:
+          - name: short_name
+            data_type: varchar
+            description: The file's name in the IATI Registry, the dataset IATI Tables records
+          - name: reporting_org_short_name
+            data_type: varchar
+            description: The IATI Registry name of the publisher of the file
+          - name: last_known_good_dataset
+            data_type: >-
+              STRUCT(cached_dataset_url_xml VARCHAR, cached_dataset_url_zip VARCHAR,
+              cached_dataset_xml_url VARCHAR, cached_dataset_zip_url VARCHAR,
+              downloaded VARCHAR, hash VARCHAR, hash_excluding_generated_timestamp VARCHAR,
+              source_url VARCHAR, verified_on_server VARCHAR)
+            description: >
+              The last copy of the file the Bulk Data Service downloaded and
+              found valid, with cached_dataset_url_xml the URL it serves the
+              copy from
+
+      - name: raw_bulk_data_reporting_orgs
+        description: Every publisher registered on the IATI Registry
+        config:
+          meta:
+            dagster:
+              asset_key: ["iati_bulk_data_raw_reporting_orgs"]
+        columns:
+          - name: short_name
+            data_type: varchar
+            description: The publisher's name in the IATI Registry, the prefix IATI Tables records
+          - name: human_readable_name
+            data_type: varchar
+            description: The publisher's full name
+          - name: organisation_identifier
+            data_type: varchar
+            description: The publisher's IATI organisation identifier, e.g. XM-DAC-46002
+          - name: default_licence_id
+            data_type: varchar
+            description: The IATI Registry's code for the licence the publisher's files take by default, e.g. cc-by

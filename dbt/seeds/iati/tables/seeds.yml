@@ -10,9 +10,40 @@ seeds:
     config:
       column_types:
         prefix: string
+        provenance_dcid: string
+        name: string
+        organisation_identifier: string
+        default_licence_code: string
     columns:
       - name: prefix
         description: The publisher's name in the IATI Registry, e.g. afd
+      - name: provenance_dcid
+        description: >
+          Token the publisher's provenance DCID is minted from, IATI then the
+          publisher's name in CamelCase, e.g. IATIAgenceFrancaiseDeDeveloppement.
+          Kept here, not derived from the name, so a renamed publisher keeps its
+          provenance.
+        data_tests:
+          - unique
+          - not_null
+      - name: name
+        description: >
+          The publisher's full name, for its provenance while the IATI Registry
+          no longer lists it, as when it withdraws
+        data_tests:
+          - not_null
+      - name: organisation_identifier
+        description: >
+          The publisher's IATI organisation identifier, for its provenance while
+          the IATI Registry no longer lists it
+        data_tests:
+          - not_null
+      - name: default_licence_code
+        description: >
+          The IATI Registry's code for the publisher's default licence, for its
+          provenance while the IATI Registry no longer lists it
+        data_tests:
+          - not_null
 
   - name: iati_transaction_types
     description: >
@@ -45,3 +76,80 @@ seeds:
       - name: measure_name
         description: >
           What the StatVar's name calls the amounts, e.g. IATI disbursements
+
+  - name: iati_licences
+    description: >
+      The licence type each IATI Registry licence code stands for, with the URL
+      of its terms. Holds the codes the DFO's publishers declare.
+    config:
+      column_types:
+        licence_code: string
+        license_type: string
+        license: string
+    columns:
+      - name: licence_code
+        description: The IATI Registry's code for the licence, e.g. cc-by
+        data_tests:
+          - unique
+      - name: license_type
+        description: DCID of the licence type node
+        data_tests:
+          - not_null
+      - name: license
+        description: URL of the licence's terms
+        data_tests:
+          - not_null
+
+  - name: iati_source
+    description: Source node for IATI, which Data Commons doesn't define
+    config:
+      column_types:
+        dcid: string
+        name: string
+        description: string
+        url: string
+        domain: string
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_equal:
+          name: exactly_one_iati_source_row
+          arguments:
+            value: 1
+    columns:
+      - name: dcid
+        description: DCID of the source node
+      - name: name
+        description: Name of the source
+      - name: description
+        description: What IATI is
+      - name: url
+        description: URL of the source's website
+      - name: domain
+        description: Host of the source's website
+
+  - name: iati_dataset
+    description: >
+      Dataset node grouping the provenance of every IATI publisher the DFO
+      holds
+    config:
+      column_types:
+        dcid: string
+        name: string
+        description: string
+        url: string
+        is_part_of: string
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_equal:
+          name: exactly_one_iati_dataset_row
+          arguments:
+            value: 1
+    columns:
+      - name: dcid
+        description: DCID of the dataset node
+      - name: name
+        description: Name of the dataset
+      - name: description
+        description: What the dataset holds
+      - name: url
+        description: URL of the dataset's landing page
+      - name: is_part_of
+        description: DCID of the source node the dataset belongs to
