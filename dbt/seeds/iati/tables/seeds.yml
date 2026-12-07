@@ -5,7 +5,8 @@ seeds:
     description: >
       The IATI publishers whose data the DFO holds, by their IATI Registry
       publisher name, the prefix IATI Tables gives each of their rows. Each
-      has passed vetting.
+      has passed vetting, and one whose data is almost certainly wrong is left
+      out until the publisher corrects it.
     config:
       column_types:
         prefix: string
