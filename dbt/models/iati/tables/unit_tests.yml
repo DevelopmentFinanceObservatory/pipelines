@@ -773,3 +773,56 @@ unit_tests:
           sector_code: null
           recipient_country_code: null
           recipient_region_code: null
+
+  - name: resolved_takes_the_extender_from_the_provider_else_the_reporting_organisation
+    model: int_iati_transactions_resolved
+    description: >
+      A provider is matched on its whole organisation identifier. A transaction
+      naming no provider, by identifier or by name, takes the reporting
+      organisation. A provider named only by narrative, or by an identifier
+      with no node, is the publisher's unresolved party.
+    given:
+      - input: ref('int_iati_transactions_split')
+        rows:
+          - {transaction_link: t1, prefix: p, reporting_org_ref: XM-P, provider_org_ref: XM-Q, provider_org_has_narrative: false}
+          - {transaction_link: t2, prefix: p, reporting_org_ref: XM-P, provider_org_ref: null, provider_org_has_narrative: false}
+          - {transaction_link: t3, prefix: p, reporting_org_ref: XM-P, provider_org_ref: null, provider_org_has_narrative: true}
+          - {transaction_link: t4, prefix: p, reporting_org_ref: XM-P, provider_org_ref: XM-Q-1, provider_org_has_narrative: true}
+      - input: ref('code_mapping')
+        rows:
+          - {list: "dcid:Organization", property: iatiOrganizationCode, code: XM-P, dcid: "dcid:P"}
+          - {list: "dcid:Country", property: iatiOrganizationCode, code: XM-Q, dcid: "dcid:country/QQQ"}
+          - {list: "dcid:Organization", property: dacCode, code: XM-Q-1, dcid: "dcid:Q1"}
+    expect:
+      rows:
+        - {transaction_link: t1, extender_org_ref: XM-Q, extender: "dcid:country/QQQ"}
+        - {transaction_link: t2, extender_org_ref: XM-P, extender: "dcid:P"}
+        - {transaction_link: t3, extender_org_ref: null, extender: "dcid:IATIUnresolvedParty/p"}
+        - {transaction_link: t4, extender_org_ref: XM-Q-1, extender: "dcid:IATIUnresolvedParty/p"}
+
+  - name: resolved_takes_the_recipient_country_or_region_else_unallocated
+    model: int_iati_transactions_resolved
+    description: >
+      A recipient country is matched on its ISO code and a vocabulary 1 region
+      on its DAC code. A piece with no recipient, or one with no node, is
+      bilateral, unallocated.
+    given:
+      - input: ref('int_iati_transactions_split')
+        rows:
+          - {transaction_link: t1, prefix: p, recipient_country_code: KE, recipient_region_code: null}
+          - {transaction_link: t2, prefix: p, recipient_country_code: null, recipient_region_code: "298"}
+          - {transaction_link: t3, prefix: p, recipient_country_code: null, recipient_region_code: null}
+          - {transaction_link: t4, prefix: p, recipient_country_code: QQ, recipient_region_code: null}
+          - {transaction_link: t5, prefix: p, recipient_country_code: null, recipient_region_code: "238"}
+      - input: ref('code_mapping')
+        rows:
+          - {list: "dcid:Country", property: isoCode, code: KE, dcid: "dcid:country/KEN"}
+          - {list: "dcid:DACRecipientUnallocatedByCountry", property: dacCode, code: "298", dcid: "dcid:DACAfricaUnallocated"}
+          - {list: "dcid:Country", property: dacCode, code: "238", dcid: "dcid:country/ETH"}
+    expect:
+      rows:
+        - {transaction_link: t1, recipient: "dcid:country/KEN"}
+        - {transaction_link: t2, recipient: "dcid:DACAfricaUnallocated"}
+        - {transaction_link: t3, recipient: "dcid:DACBilateralUnallocated"}
+        - {transaction_link: t4, recipient: "dcid:DACBilateralUnallocated"}
+        - {transaction_link: t5, recipient: "dcid:DACBilateralUnallocated"}
