@@ -351,6 +351,14 @@ def test_export_writes_a_folder_per_publisher_under_one_dataset(
         ("pub-b/provenance.mcf", "dcid:provenance/IATIPublisherB"),
         ("*.mcf", "dcid:provenance/IATI"),
     ]
+    # The loader rejects a file with a column its entry neither maps nor ignores.
+    for entry in config["inputFiles"]:
+        if entry["pattern"].endswith(".csv"):
+            header = (bundle / entry["pattern"]).read_text().splitlines()[0]
+            assert set(header.split(",")) <= {
+                *entry["columnMappings"].values(),
+                *entry.get("ignoreColumns", []),
+            }
 
     root_nodes = (bundle / "provenance.mcf").read_text()
     assert (

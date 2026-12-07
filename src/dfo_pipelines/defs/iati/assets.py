@@ -314,6 +314,7 @@ def export_iati_bundle(
                     provenance=dcid,
                     column_mappings=OBSERVATION_PROPERTY_TO_COLUMN,
                     observation_properties={"observationPeriod": "P1Y"},
+                    ignore_columns=["prefix"],
                 )
         # Registered last, so each publisher's own entry claims its provenance.mcf.
         manager.add_mcf_file("*.mcf", provenance=SHARED_NODES_PROVENANCE)
