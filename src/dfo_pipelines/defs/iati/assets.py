@@ -19,6 +19,8 @@ from dfo_pipelines.data_commons.export import (
     write_statvars_csv,
 )
 from dfo_pipelines.data_commons.mcf import escape_markdown
+from dfo_pipelines.defs.dfo.ontology.assets import dfo_ontology_dc_ingestion
+from dfo_pipelines.defs.dfo.shared.assets import dfo_shared_dc_ingestion
 from dfo_pipelines.extraction.iati import (
     DATASETS_INDEX_URL,
     REPORTING_ORGS_INDEX_URL,
@@ -33,6 +35,7 @@ from dfo_pipelines.orchestration.automation import (
     EAGER_ON_DEPS_OR_CODE_CHANGE_WHEN_CHECKS_PASS,
 )
 from dfo_pipelines.orchestration.dc_export import export_directory_result
+from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
 from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
 from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
@@ -389,3 +392,11 @@ def iati_dc_export(
             warehouse=warehouse, out_dir=out_dir, log=context.log
         )
         return export_directory_result(out_dir, counts)
+
+
+iati_dc_ingestion = build_dc_ingestion_asset(
+    import_name=IMPORT_NAME,
+    group="iati",
+    title="IATI",
+    deps=[dfo_ontology_dc_ingestion, dfo_shared_dc_ingestion],
+)
