@@ -104,6 +104,7 @@ def fetch_ontology(directory: UPath, observation: Observation) -> FetchedRelease
 
 
 dfo_ontology_landing = build_landing_asset(
+    name="dfo_ontology",
     group="dfo_ontology",
     source=dfo_ontology_source,
     dataset="ontology",
