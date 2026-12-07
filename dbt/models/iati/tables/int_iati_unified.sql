@@ -1,6 +1,10 @@
 -- The converted pieces summed by year, StatVar, extender, recipient and
 -- publisher. Sums are rounded to cents, and those that round to zero, or have
 -- no piece with a dollar value, are left out.
+{%- set flow_missing = "type_of_flow = 'dcid:NotReported'" %}
+{%- set finance_missing = "type_of_finance = 'dcid:NotReported'" %}
+{%- set modality_missing = "cooperation_modality = 'dcid:NotReported'" %}
+{%- set purpose_missing = "purpose_code = 'dcid:NotReported'" %}
 with sums as (
     select
         year,
@@ -20,7 +24,40 @@ with sums as (
         type_of_flow_label,
         type_of_finance_label,
         cooperation_modality_label,
-        purpose_label,
+        -- The name's parts: each reported code's label, and the list of those
+        -- not reported, with its last item apart so the list can read "x and y"
+        case
+            when not {{ flow_missing }}
+                then {{ strip_label_parenthetical("type_of_flow_label") }}
+        end as flow_name,
+        case
+            when not {{ finance_missing }}
+                then {{ strip_label_parenthetical("type_of_finance_label") }}
+        end as finance_name,
+        case
+            when not {{ modality_missing }}
+                then {{ strip_label_parenthetical("cooperation_modality_label") }}
+        end as modality_name,
+        case
+            when not {{ purpose_missing }}
+                then {{ strip_label_parenthetical("purpose_label") }}
+        end as purpose_name,
+        array_to_string([
+            case when {{ flow_missing }} then 'flow type' end,
+            case when {{ finance_missing }} then 'finance type' end,
+            case when {{ modality_missing }} then 'modality' end,
+            case when {{ purpose_missing }} then 'purpose' end
+        ], ', ') as missing_parts,
+        coalesce(
+            case when {{ purpose_missing }} then 'purpose' end,
+            case when {{ modality_missing }} then 'modality' end,
+            case when {{ finance_missing }} then 'finance type' end,
+            case when {{ flow_missing }} then 'flow type' end
+        ) as last_missing_part,
+        case when {{ flow_missing }} then 1 else 0 end
+        + case when {{ finance_missing }} then 1 else 0 end
+        + case when {{ modality_missing }} then 1 else 0 end
+        + case when {{ purpose_missing }} then 1 else 0 end as missing_part_count,
         'dcid:amount' as measured_property,
         'dcid:measuredValue' as stat_type,
         'dcid:Nominal' as measurement_qualifier,
@@ -50,16 +87,30 @@ select
             measurement_qualifier="sums.measurement_qualifier"
         )
     }} as statvar_dcid,
-    -- <flow> <measure> for <purpose> (<finance>[, <modality>])
-    {% set flow = strip_label_parenthetical("sums.type_of_flow_label") -%}
-    upper(left({{ flow }}, 1)) || substr({{ flow }}, 2)
-    || ' ' || sums.measure_name
-    || ' for ' || {{ strip_label_parenthetical("sums.purpose_label") }}
-    || ' (' || array_to_string([
-        {{ strip_label_parenthetical("sums.type_of_finance_label") }},
-        {{ strip_label_parenthetical("sums.cooperation_modality_label") }}
-    ], ', ')
-    || ')' as statvar_name,
+    -- <flow> <measure> for <purpose> (<finance>, <modality>; <parts> not reported),
+    -- with a part not reported named only in the closing list
+    {%- set name %}
+        array_to_string([
+            sums.flow_name,
+            sums.measure_name,
+            'for ' || sums.purpose_name
+        ], ' ')
+        || coalesce(' (' || nullif(array_to_string([
+            nullif(array_to_string([sums.finance_name, sums.modality_name], ', '), ''),
+            case sums.missing_part_count
+                when 0 then null
+                when 1 then sums.last_missing_part
+                when 2 then replace(sums.missing_parts, ', ', ' and ')
+                else
+                    left(
+                        sums.missing_parts,
+                        length(sums.missing_parts) - length(sums.last_missing_part)
+                    )
+                    || 'and ' || sums.last_missing_part
+            end || ' not reported'
+        ], '; '), '') || ')', '')
+    {%- endset %}
+    upper(left({{ name }}, 1)) || substr({{ name }}, 2) as statvar_name,
     sums.population_type,
     sums.measured_property,
     sums.stat_type,

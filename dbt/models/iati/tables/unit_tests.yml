@@ -907,7 +907,7 @@ unit_tests:
     description: >
       The DCID carries the transaction type's properties and each code's node,
       and the name reads "<flow> <measure> for <purpose> (<finance>,
-      <modality>)".
+      <modality>; <parts> not reported)".
     given:
       - input: ref('int_iati_transactions_mapped')
         rows:
@@ -936,5 +936,119 @@ unit_tests:
     expect:
       rows:
         - statvar_dcid: "dcid:Amount_FinancialFlow_Gross_Disbursement_IATITransactionType3_CRSTypeOfFlow10_CRSTypeOfFinance110_NotReported_CRSPurposeCode12220_Nominal"
-          statvar_name: Official development assistance IATI disbursements for basic health care (standard grant)
+          statvar_name: "Official development assistance IATI disbursements for basic health care (standard grant; modality not reported)"
           constraint_properties: nettingBasis,financialFlowType,iatiTransactionType,crsTypeOfFlow,crsTypeOfFinance,crsCooperationModality,crsPurpose
+
+  - name: unified_names_the_parts_not_reported
+    model: int_iati_unified
+    description: >
+      Each part not reported leaves its slot in the name and joins a closing
+      list, so the name never reads as a total over that part.
+    given:
+      - input: ref('int_iati_transactions_mapped')
+        rows:
+          - prefix: p
+            year: 2024
+            extender: "dcid:E"
+            recipient: "dcid:R"
+            iati_transaction_type: "dcid:IATITransactionType2"
+            population_type: "dcid:FinancialObligation"
+            financial_flow_type: null
+            financial_obligation_type: "dcid:Commitment"
+            netting_basis: null
+            measure_name: IATI commitments
+            type_of_flow: "dcid:NotReported"
+            type_of_finance: "dcid:CRSTypeOfFinance110"
+            cooperation_modality: "dcid:CRSCooperationModalityC01"
+            purpose_code: "dcid:CRSPurposeCode12220"
+            type_of_flow_label: not reported
+            type_of_finance_label: standard grant (CRS Finance)
+            cooperation_modality_label: project-type intervention (CRS Modality)
+            purpose_label: basic health care (CRS Purpose)
+            value_usd: 1
+          - prefix: p
+            year: 2024
+            extender: "dcid:E"
+            recipient: "dcid:R"
+            iati_transaction_type: "dcid:IATITransactionType2"
+            population_type: "dcid:FinancialObligation"
+            financial_flow_type: null
+            financial_obligation_type: "dcid:Commitment"
+            netting_basis: null
+            measure_name: IATI commitments
+            type_of_flow: "dcid:CRSTypeOfFlow10"
+            type_of_finance: "dcid:NotReported"
+            cooperation_modality: "dcid:NotReported"
+            purpose_code: "dcid:CRSPurposeCode12220"
+            type_of_flow_label: official development assistance (CRS Flow)
+            type_of_finance_label: not reported
+            cooperation_modality_label: null
+            purpose_label: basic health care (CRS Purpose)
+            value_usd: 2
+          - prefix: p
+            year: 2024
+            extender: "dcid:E"
+            recipient: "dcid:R"
+            iati_transaction_type: "dcid:IATITransactionType2"
+            population_type: "dcid:FinancialObligation"
+            financial_flow_type: null
+            financial_obligation_type: "dcid:Commitment"
+            netting_basis: null
+            measure_name: IATI commitments
+            type_of_flow: "dcid:NotReported"
+            type_of_finance: "dcid:NotReported"
+            cooperation_modality: "dcid:NotReported"
+            purpose_code: "dcid:CRSPurposeCode12220"
+            type_of_flow_label: not reported
+            type_of_finance_label: not reported
+            cooperation_modality_label: null
+            purpose_label: basic health care (CRS Purpose)
+            value_usd: 3
+          - prefix: p
+            year: 2024
+            extender: "dcid:E"
+            recipient: "dcid:R"
+            iati_transaction_type: "dcid:IATITransactionType2"
+            population_type: "dcid:FinancialObligation"
+            financial_flow_type: null
+            financial_obligation_type: "dcid:Commitment"
+            netting_basis: null
+            measure_name: IATI commitments
+            type_of_flow: "dcid:NotReported"
+            type_of_finance: "dcid:NotReported"
+            cooperation_modality: "dcid:NotReported"
+            purpose_code: "dcid:NotReported"
+            type_of_flow_label: not reported
+            type_of_finance_label: not reported
+            cooperation_modality_label: null
+            purpose_label: not reported
+            value_usd: 4
+          - prefix: p
+            year: 2024
+            extender: "dcid:E"
+            recipient: "dcid:R"
+            iati_transaction_type: "dcid:IATITransactionType2"
+            population_type: "dcid:FinancialObligation"
+            financial_flow_type: null
+            financial_obligation_type: "dcid:Commitment"
+            netting_basis: null
+            measure_name: IATI commitments
+            type_of_flow: "dcid:CRSTypeOfFlow10"
+            type_of_finance: "dcid:CRSTypeOfFinance110"
+            cooperation_modality: "dcid:CRSCooperationModalityC01"
+            purpose_code: "dcid:CRSPurposeCode12220"
+            type_of_flow_label: official development assistance (CRS Flow)
+            type_of_finance_label: standard grant (CRS Finance)
+            cooperation_modality_label: project-type intervention (CRS Modality)
+            purpose_label: basic health care (CRS Purpose)
+            value_usd: 5
+      - input: ref('stat_type_mapping')
+        rows:
+          - {stat_type: "dcid:measuredValue", dcid_segment: null}
+    expect:
+      rows:
+        - {value: 1, statvar_name: "IATI commitments for basic health care (standard grant, project-type intervention; flow type not reported)"}
+        - {value: 2, statvar_name: "Official development assistance IATI commitments for basic health care (finance type and modality not reported)"}
+        - {value: 3, statvar_name: "IATI commitments for basic health care (flow type, finance type, and modality not reported)"}
+        - {value: 4, statvar_name: "IATI commitments (flow type, finance type, modality, and purpose not reported)"}
+        - {value: 5, statvar_name: "Official development assistance IATI commitments for basic health care (standard grant, project-type intervention)"}
