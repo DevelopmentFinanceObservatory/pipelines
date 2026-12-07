@@ -12,7 +12,7 @@ with gdp_last_actual_years as (
 -- WEO projects from the year it is released, so they take the year before.
 release_last_actual_year as (
     select extract(year from source_release_date) - 1 as last_actual_year
-    from {{ source("imf_weo", "raw_landing_metadata") }}
+    from {{ source("imf_weo", "raw_weo_landing_metadata") }}
 )
 
 select

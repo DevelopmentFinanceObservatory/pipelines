@@ -83,7 +83,7 @@ sources:
               The "YYYY-YYYY" window of years the shares were computed over. Null
               for a fixed_purpose proxy row or an unallocated row, the same rows
               with a null share_channel_code.
-      - name: raw_landing_metadata
+      - name: raw_imputed_multilateral_sectors_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
           table.

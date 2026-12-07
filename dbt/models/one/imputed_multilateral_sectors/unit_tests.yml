@@ -216,7 +216,7 @@ unit_tests:
           - {date: 2019}
           - {date: 2015}
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_landing_metadata')
         rows:
           - {downloaded_at: "2026-08-18 23:47:05+00", crs_release_date: "2025-12-15", multisystem_release_date: "2025-12-15"}
     expect:
@@ -232,7 +232,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_landing_metadata')
         rows:
           - {downloaded_at: "2026-07-20 09:00:00+00", crs_release_date: "2026-01-16", multisystem_release_date: "2026-01-16"}
     expect:
@@ -254,7 +254,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_landing_metadata')
         rows:
           - {downloaded_at: "2026-09-11 00:00:00+00", crs_release_date: "2026-08-03", multisystem_release_date: "2025-12-18"}
     expect:
@@ -270,7 +270,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_landing_metadata')
         rows:
           - {downloaded_at: "2026-07-01 00:00:00+00", crs_release_date: "2026-04-10", multisystem_release_date: "2026-06-20"}
     expect:
@@ -291,7 +291,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_landing_metadata')
         rows:
           - {downloaded_at: "2026-12-20 00:00:00+00", crs_release_date: "2026-12-10", multisystem_release_date: "2026-01-15"}
     expect:
@@ -308,7 +308,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2025}
-      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_landing_metadata')
         rows:
           - {downloaded_at: "2026-12-20 00:00:00+00", crs_release_date: "2026-12-10", multisystem_release_date: "2026-07-10"}
           - {downloaded_at: "2026-12-20 00:00:00+00", crs_release_date: "2026-09-24", multisystem_release_date: "2026-12-18"}

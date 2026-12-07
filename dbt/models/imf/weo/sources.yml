@@ -69,7 +69,7 @@ sources:
           - name: PRIMARY_DOMESTIC_CURRENCY
             data_type: varchar
             description: Name of the area's domestic currency
-      - name: raw_landing_metadata
+      - name: raw_weo_landing_metadata
         description: When the data in raw_weo was downloaded and released
         config:
           meta:

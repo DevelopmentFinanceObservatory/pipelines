@@ -64,7 +64,7 @@ sources:
           - name: "2024"
             data_type: varchar
             description: Value for 2024
-      - name: raw_landing_metadata
+      - name: raw_ids_landing_metadata
         description: When the data in raw_ids was downloaded and released
         config:
           meta:

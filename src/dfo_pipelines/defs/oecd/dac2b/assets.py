@@ -73,6 +73,8 @@ oecd_dac2b_landing = build_landing_asset(
 
 
 oecd_dac2b_raw_tables = build_raw_table_assets(
+    landing=oecd_dac2b_landing,
+    dataset="dac2b",
     group="oecd_dac2b",
     title="OECD DAC2b",
     tables=[
