@@ -64,6 +64,24 @@ def without_unreleased(markdown: str) -> str:
     )
 
 
+def documentation_hash(docs_dir: Path) -> str:
+    """Hex sha256 of the `DOCUMENTATION_FILES` in `docs_dir`"""
+    digest = hashlib.sha256()
+    for file_name in DOCUMENTATION_FILES.values():
+        content = (docs_dir / file_name).read_bytes()
+        # The length prefix keeps text moved between files from hashing the same.
+        digest.update(len(content).to_bytes(8, "big") + content)
+    return digest.hexdigest()
+
+
+def documentation_properties(docs_dir: Path) -> dict[str, str]:
+    """The `DOCUMENTATION_FILES` in `docs_dir` as MCF values, keyed on their property"""
+    return {
+        name: escape_markdown(without_unreleased((docs_dir / file_name).read_text()))
+        for name, file_name in DOCUMENTATION_FILES.items()
+    }
+
+
 # The provenance property `ExportSpec.conversion_recipe` is written onto.
 CONVERSION_RECIPE_PROPERTY = "conversionRecipe"
 
@@ -197,12 +215,7 @@ class ExportSpec:
     @property
     def documentation_version(self) -> str:
         """Hex sha256 of the `DOCUMENTATION_FILES` alone, not of the export code"""
-        digest = hashlib.sha256()
-        for file_name in DOCUMENTATION_FILES.values():
-            content = (self.docs_dir / file_name).read_bytes()
-            # The length prefix keeps text moved between files from hashing the same.
-            digest.update(len(content).to_bytes(8, "big") + content)
-        return digest.hexdigest()
+        return documentation_hash(self.docs_dir)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -241,7 +254,7 @@ def _file_pattern(stem: str) -> str:
     return f"{stem}_*.csv"
 
 
-def _write_statvars_csv(rows: list[dict[str, Any]], path: Path) -> None:
+def write_statvars_csv(rows: list[dict[str, Any]], path: Path) -> None:
     """Write `rows` to `path` as CSV, sorted ascending on every column in order,
     nulls last"""
     statvars = pd.DataFrame(rows)
@@ -263,9 +276,9 @@ def export_manager(
         manager.export_all(staging_dir, validate_data=validate_data)
         for path in Path(staging_dir).rglob("*"):
             if path.is_file():
-                (out_dir / path.relative_to(staging_dir).as_posix()).write_bytes(
-                    path.read_bytes()
-                )
+                target = out_dir / path.relative_to(staging_dir).as_posix()
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(path.read_bytes())
 
 
 def export_bundle(
@@ -321,12 +334,7 @@ def export_bundle(
         if spec.conversion_recipe is None
         else {CONVERSION_RECIPE_PROPERTY: spec.conversion_recipe.value}
     )
-    documentation = {
-        name: escape_markdown(
-            without_unreleased((spec.docs_dir / file_name).read_text())
-        )
-        for name, file_name in DOCUMENTATION_FILES.items()
-    }
+    documentation = documentation_properties(spec.docs_dir)
     provenance.setdefault(
         "last_data_refresh_date", datetime.now(UTC).strftime("%Y-%m-%d")
     )
@@ -342,7 +350,7 @@ def export_bundle(
         # A model with no rows gives no columns to write a header from.
         if statvars:
             statvars_csv = Path(staging_dir) / "statvars.csv"
-            _write_statvars_csv(statvars, statvars_csv)
+            write_statvars_csv(statvars, statvars_csv)
             manager.add_variables_to_mcf_from_csv(
                 statvars_csv,
                 column_to_property_mapping=spec.statvar_column_to_property,
