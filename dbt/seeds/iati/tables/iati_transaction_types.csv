@@ -1,0 +1,7 @@
+transaction_type_code,iati_transaction_type,population_type,financial_flow_type,financial_obligation_type,netting_basis,measure_name
+2,dcid:IATITransactionType2,dcid:FinancialObligation,,dcid:Commitment,,IATI commitments
+3,dcid:IATITransactionType3,dcid:FinancialFlow,dcid:Disbursement,,dcid:Gross,IATI disbursements
+4,dcid:IATITransactionType4,dcid:FinancialFlow,dcid:Disbursement,,dcid:Gross,IATI expenditure
+7,dcid:IATITransactionType7,dcid:FinancialFlow,dcid:Disbursement,,dcid:Gross,IATI reimbursements
+8,dcid:IATITransactionType8,dcid:FinancialFlow,dcid:Disbursement,,dcid:Gross,IATI purchases of equity
+10,dcid:IATITransactionType10,dcid:FinancialObligation,,dcid:Guarantee,,IATI credit guarantees
