@@ -1052,3 +1052,118 @@ unit_tests:
         - {value: 3, statvar_name: "IATI commitments for basic health care (flow type, finance type, and modality not reported)"}
         - {value: 4, statvar_name: "IATI commitments (flow type, finance type, modality, and purpose not reported)"}
         - {value: 5, statvar_name: "Official development assistance IATI commitments for basic health care (standard grant, project-type intervention)"}
+
+  - name: contributing_files_are_those_with_a_transaction_in_us_dollars
+    model: int_iati_contributing_files
+    description: >
+      A file counts once, however many of its pieces have a dollar value, and
+      not at all when none has, with the URL the Bulk Data Service caches it at.
+    given:
+      - input: ref('int_iati_transactions_mapped')
+        rows:
+          - {transaction_link: t1, value_usd: 1.0}
+          - {transaction_link: t1, value_usd: 2.0}
+          - {transaction_link: t2, value_usd: 3.0}
+          - {transaction_link: t3, value_usd: null}
+      - input: ref('int_iati_transactions')
+        rows:
+          - {transaction_link: t1, activity_link: a1}
+          - {transaction_link: t2, activity_link: a2}
+          - {transaction_link: t3, activity_link: a3}
+      - input: ref('int_iati_activities')
+        rows:
+          - {activity_link: a1, prefix: p, dataset: p-one}
+          - {activity_link: a2, prefix: p, dataset: p-one}
+          - {activity_link: a3, prefix: p, dataset: p-two}
+      - input: ref('stg_iati_bulk_data_datasets')
+        rows:
+          - {dataset: p-one, source_data_url: "https://bulk-data.iatistandard.org/p/p-one.xml"}
+          - {dataset: p-two, source_data_url: "https://bulk-data.iatistandard.org/p/p-two.xml"}
+    expect:
+      rows:
+        - {prefix: p, dataset: p-one, source_data_url: "https://bulk-data.iatistandard.org/p/p-one.xml"}
+
+  - name: provenance_describes_every_publisher_including_one_without_observations
+    model: dc_iati_provenance
+    description: >
+      Each publisher's provenance takes its name, identifier and licence from
+      the Registry, its dates from the data dump and its observations, and its
+      files' URLs. A publisher with no observations keeps a provenance with no
+      observation dates or files.
+    given:
+      - input: source('iati', 'raw_tables_metadata')
+        rows:
+          - {data_dump_updated_at: "2026-12-02 15:03:51"}
+      - input: ref('int_iati_publisher_details')
+        rows:
+          - {prefix: p, provenance_dcid: IATIPublisherP, name: Publisher P, organisation_identifier: XM-P, default_licence_code: cc-by}
+          - {prefix: q, provenance_dcid: IATIPublisherQ, name: Publisher Q, organisation_identifier: XM-Q, default_licence_code: other-at}
+      - input: ref('iati_source')
+        rows:
+          - {dcid: source/S}
+      - input: ref('iati_dataset')
+        rows:
+          - {dcid: "dcid:dataset/D"}
+      - input: ref('iati_licences')
+        rows:
+          - {licence_code: cc-by, license_type: "dcid:CCBY", license: "https://cc.example/by"}
+          - {licence_code: other-at, license_type: "dcid:OtherAt", license: "https://iati.example/licences"}
+      - input: ref('dc_iati_observations')
+        rows:
+          - {prefix: p, date: 2021}
+          - {prefix: p, date: 2026}
+      - input: ref('int_iati_contributing_files')
+        rows:
+          - {prefix: p, source_data_url: "https://bulk-data.example/p-two.xml"}
+          - {prefix: p, source_data_url: "https://bulk-data.example/p-one.xml"}
+    expect:
+      rows:
+        - prefix: p
+          dcid: IATIPublisherP
+          name: IATI data from Publisher P
+          description: Data published by Publisher P under the IATI Standard, as IATI organisation XM-P.
+          source: source/S
+          is_part_of: "dcid:dataset/D"
+          url: "https://dashboard.iatistandard.org/publishers/p/"
+          source_data_url: "['https://bulk-data.example/p-one.xml', 'https://bulk-data.example/p-two.xml']"
+          license: "https://cc.example/by"
+          license_type: "dcid:CCBY"
+          license_attribution: "Publisher P, IATI data, https://dashboard.iatistandard.org/publishers/p/"
+          imported_source_release_date: "2026-12-02"
+          earliest_observation_date: "2021"
+          latest_observation_date: "2026"
+          partial_observation_date: "2026"
+        - prefix: q
+          dcid: IATIPublisherQ
+          name: IATI data from Publisher Q
+          description: Data published by Publisher Q under the IATI Standard, as IATI organisation XM-Q.
+          source: source/S
+          is_part_of: "dcid:dataset/D"
+          url: "https://dashboard.iatistandard.org/publishers/q/"
+          source_data_url: null
+          license: "https://iati.example/licences"
+          license_type: "dcid:OtherAt"
+          license_attribution: "Publisher Q, IATI data, https://dashboard.iatistandard.org/publishers/q/"
+          imported_source_release_date: "2026-12-02"
+          earliest_observation_date: null
+          latest_observation_date: null
+          partial_observation_date: "2026"
+
+  - name: publisher_details_fall_back_on_the_seed_for_a_publisher_the_registry_no_longer_lists
+    model: int_iati_publisher_details
+    description: >
+      A publisher the IATI Registry lists takes its details from the Registry.
+      One it no longer lists, as when it withdraws, keeps the seed's, so its
+      provenance still has a name, identifier and licence.
+    given:
+      - input: ref('iati_publishers')
+        rows:
+          - {prefix: p, provenance_dcid: IATIPublisherP, name: Old P, organisation_identifier: XM-OLD-P, default_licence_code: cc-zero}
+          - {prefix: w, provenance_dcid: IATIPublisherW, name: Publisher W, organisation_identifier: XM-W, default_licence_code: other-at}
+      - input: ref('stg_iati_bulk_data_reporting_orgs')
+        rows:
+          - {prefix: p, name: Publisher P, organisation_identifier: XM-P, default_licence_code: cc-by}
+    expect:
+      rows:
+        - {prefix: p, provenance_dcid: IATIPublisherP, name: Publisher P, organisation_identifier: XM-P, default_licence_code: cc-by}
+        - {prefix: w, provenance_dcid: IATIPublisherW, name: Publisher W, organisation_identifier: XM-W, default_licence_code: other-at}

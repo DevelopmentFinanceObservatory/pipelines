@@ -21,6 +21,9 @@ models:
       - name: activity_link
         data_type: string
         description: Identifier of the copy of the activity kept
+      - name: dataset
+        data_type: string
+        description: The IATI Registry name of the file holding the copy
       - name: reporting_org_ref
         data_type: string
         description: >
@@ -622,3 +625,322 @@ models:
       - name: value
         data_type: *double
         description: The summed amount in US dollars, rounded to cents
+
+  - name: int_iati_contributing_files
+    description: >
+      The files of each publisher holding a transaction with a value in US
+      dollars, with the URL the Bulk Data Service caches each at
+    config:
+      contract: {enforced: true}
+      materialized: table
+    columns:
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher
+      - name: dataset
+        data_type: string
+        description: The file's name in the IATI Registry
+        data_tests:
+          - unique
+      - name: source_data_url
+        data_type: string
+        description: URL of the Bulk Data Service's copy of the file
+        data_tests:
+          - not_null
+
+  - name: int_iati_publisher_details
+    description: >
+      Each IATI publisher the DFO holds, with its name, organisation identifier
+      and default licence from the IATI Registry, or from the seed while the
+      Registry no longer lists it
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher
+      - name: provenance_dcid
+        data_type: string
+        description: Token the publisher's provenance DCID is minted from
+      - name: name
+        data_type: string
+        description: The publisher's full name
+      - name: organisation_identifier
+        data_type: string
+        description: The publisher's IATI organisation identifier
+      - name: default_licence_code
+        data_type: string
+        description: The IATI Registry's code for the publisher's default licence
+
+  - name: dc_iati_statvars
+    description: >
+      The StatVar nodes the observations reference, one row per variable, taken
+      from the model that mints the DCID rather than rebuilt. Materialized
+      because it dedupes variables from observations, and data tests would each
+      repeat that.
+    config:
+      contract: {enforced: true}
+      materialized: table
+    columns:
+      - name: dcid
+        data_type: string
+        description: DCID of the StatVar
+        data_tests:
+          - not_null
+          - unique
+      - name: name
+        data_type: string
+        description: Human-readable name of the StatVar
+        data_tests:
+          - not_null
+          - unique
+      - name: population_type
+        data_type: string
+        description: DCID of the population measured
+        data_tests:
+          - not_null
+      - name: measured_property
+        data_type: string
+        description: DCID of the property measured
+        data_tests:
+          - not_null
+      - name: stat_type
+        data_type: string
+        description: Statistical type, measuredValue throughout IATI
+        data_tests:
+          - not_null
+      - name: constraint_properties
+        data_type: string
+        description: Comma-delimited property names that constrain the StatVar
+      - name: netting_basis
+        data_type: string
+        description: DCID of the netting basis, null for an obligation
+      - name: financial_flow_type
+        data_type: string
+        description: DCID of the flow type, null for an obligation
+      - name: financial_obligation_type
+        data_type: string
+        description: DCID of the obligation type, null for a flow
+      - name: iati_transaction_type
+        data_type: string
+        description: DCID of the IATI transaction type
+      - name: type_of_flow
+        data_type: string
+        description: DCID of the flow type, CRSTypeOfFlowNotReported when missing or unmapped
+      - name: type_of_finance
+        data_type: string
+        description: DCID of the type of finance, CRSTypeOfFinanceNotReported when missing or unmapped
+      - name: cooperation_modality
+        data_type: string
+        description: DCID of the aid modality, CRSCooperationModalityNotReported when missing or unmapped
+      - name: purpose_code
+        data_type: string
+        description: DCID of the sector, CRSPurposeCodeNotReported when missing or unmapped
+      - name: measurement_qualifier
+        data_type: string
+        description: DCID qualifying how the value is measured, nominal throughout
+        data_tests:
+          - not_null
+      - name: observation_properties
+        data_type: string
+        description: >
+          Comma-delimited properties an observation carries rather than the
+          variable, so one variable covers every extender and recipient pair.
+
+  - name: dc_iati_observations
+    description: >
+      One row per observation, naming the StatVar it measures and the publisher
+      whose provenance it takes. Materialized because the export reads it once
+      per publisher.
+    config:
+      contract: {enforced: true}
+      materialized: table
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          name: one_iati_observation_per_variable_entities_date_and_publisher
+          description: >
+            Data Commons keys an observation on its variable, entities, date and
+            provenance, so a duplicate would be rejected on ingest.
+          arguments:
+            combination_of_columns:
+              - variable
+              - financing_extender
+              - financing_recipient
+              - date
+              - prefix
+    columns:
+      - name: variable
+        data_type: string
+        description: DCID of the StatVar measured
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dc_iati_statvars')
+                field: dcid
+      - name: date
+        data_type: integer
+        description: Year of the transaction dates summed
+        data_tests:
+          - not_null
+      - name: financing_extender
+        data_type: string
+        description: DCID of the organisation extending the funds
+        data_tests:
+          - not_null
+          - relationships:
+              name: every_iati_unresolved_party_is_defined
+              arguments:
+                to: ref('dc_iati_unresolved_parties')
+                field: dcid
+              config:
+                where: "financing_extender like 'dcid:IATIUnresolvedParty/%'"
+      - name: financing_recipient
+        data_type: string
+        description: DCID of the recipient country or region
+        data_tests:
+          - not_null
+      - name: value
+        data_type: *double
+        description: The summed amount in US dollars, rounded to cents
+        data_tests:
+          - not_null
+      - name: unit
+        data_type: string
+        description: DCID of the currency, always USD
+        data_tests:
+          - not_null
+      - name: measurement_method
+        data_type: string
+        description: >
+          DCID of how the value was produced: from the publisher's own records,
+          throughout
+        data_tests:
+          - not_null
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher, whose provenance the observation takes
+        data_tests:
+          - not_null
+
+  - name: dc_iati_unresolved_parties
+    description: >
+      One node per publisher standing for the providers its transactions name
+      that the DFO does not resolve to an entity
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: dcid
+        data_type: string
+        description: DCID of the node
+        data_tests:
+          - unique
+      - name: type_of
+        data_type: string
+        description: DCID of the node's class
+      - name: name
+        data_type: string
+        description: Name of the node, naming the publisher
+        data_tests:
+          - not_null
+
+  - name: dc_iati_provenance
+    description: >
+      One provenance node per IATI publisher the DFO holds, including a
+      publisher with no observations, whose provenance an ingest needs to clear
+      its series. Observation dates are read from the observations model.
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - dbt_utils.equal_rowcount:
+          name: one_iati_provenance_per_publisher
+          description: >
+            Every publisher keeps its provenance, so a different count means
+            a join dropped or repeated publishers, as a cross join with empty
+            data dump metadata would.
+          arguments:
+            compare_model: ref('iati_publishers')
+    columns:
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the publisher
+        data_tests:
+          - unique
+          - not_null
+      - name: dcid
+        data_type: string
+        description: Token the provenance DCID is minted from, e.g. IATIAfricanDevelopmentBank
+        data_tests:
+          - unique
+          - not_null
+      - name: name
+        data_type: string
+        description: Human-readable name of the provenance
+        data_tests:
+          - not_null
+      - name: description
+        data_type: string
+        description: Who published the data, and as which IATI organisation
+        data_tests:
+          - not_null
+      - name: source
+        data_type: string
+        description: DCID of the IATI source node
+        data_tests:
+          - not_null
+      - name: is_part_of
+        data_type: string
+        description: DCID of the IATI dataset node the provenance belongs to
+        data_tests:
+          - not_null
+      - name: url
+        data_type: string
+        description: URL of the publisher's page on the IATI Dashboard
+        data_tests:
+          - not_null
+      - name: source_data_url
+        data_type: "{{ 'array<string>' if target.type == 'bigquery' else 'varchar[]' }}"
+        description: >
+          URLs of the Bulk Data Service's copies of the publisher's files that
+          hold a transaction in the observations, null when none does
+      - name: license
+        data_type: string
+        description: URL of the terms of the publisher's default licence
+        data_tests:
+          - not_null
+      - name: license_type
+        data_type: string
+        description: DCID of the licence type of the publisher's default licence
+        data_tests:
+          - not_null:
+              name: every_iati_publisher_licence_maps_to_a_licence_type
+              description: >
+                A publisher whose default licence code iati_licences does not
+                hold, or which declares none, would publish without a licence.
+      - name: license_attribution
+        data_type: string
+        description: Attribution naming the publisher and its IATI Dashboard page
+        data_tests:
+          - not_null
+      - name: imported_source_release_date
+        data_type: string
+        description: Date the data dump IATI Tables was built from was taken, as YYYY-MM-DD
+        data_tests:
+          - not_null
+      - name: earliest_observation_date
+        data_type: string
+        description: >
+          Earliest year the publisher's observations cover, as an ISO 8601
+          year, null when it has none
+      - name: latest_observation_date
+        data_type: string
+        description: >
+          Latest year the publisher's observations cover, as an ISO 8601 year,
+          null when it has none
+      - name: partial_observation_date
+        data_type: string
+        description: >
+          Year the import holds only part of, as an ISO 8601 year: the year the
+          data dump was taken in, which it covers only up to that day
+        data_tests:
+          - not_null

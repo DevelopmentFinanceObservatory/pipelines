@@ -1,0 +1,11 @@
+licence_code,license_type,license
+cc-by,dcid:CreativeCommonsAttributionLicense,https://creativecommons.org/licenses/by/4.0/
+cc-by-sa,dcid:CreativeCommonsAttributionShareAlikeLicense,https://creativecommons.org/licenses/by-sa/4.0/
+cc-zero,dcid:CreativeCommons0,https://creativecommons.org/public-domain/cc0/
+odc-by,dcid:OpenDataCommonsAttributionLicense,https://opendatacommons.org/licenses/by/1-0/
+odc-odbl,dcid:OpenDataCommonsOpenDatabaseLicense,https://opendatacommons.org/licenses/odbl/
+odc-pddl,dcid:OpenDataCommonsPublicDomainDedicationAndLicense,https://opendatacommons.org/licenses/pddl/1-0/
+other-at,dcid:IATIOtherAttributionLicense,https://dashboard.iatistandard.org/exploring-data/licenses/
+other-open,dcid:IATIOtherOpenLicense,https://dashboard.iatistandard.org/exploring-data/licenses/
+other-pd,dcid:PublicDomain,https://dashboard.iatistandard.org/exploring-data/licenses/
+uk-ogl,dcid:UKOpenGovernmentLicence,https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/

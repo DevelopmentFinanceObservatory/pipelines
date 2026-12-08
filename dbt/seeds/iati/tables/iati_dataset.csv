@@ -1,0 +1,2 @@
+dcid,name,description,url,is_part_of
+dcid:dataset/InternationalAidTransparencyInitiative,IATI data,Data that organisations publish under the IATI Standard on their development and humanitarian activities.,https://iatistandard.org/en/iati-tools-and-resources/,dcid:source/InternationalAidTransparencyInitiative

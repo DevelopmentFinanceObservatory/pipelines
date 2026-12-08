@@ -1,0 +1,45 @@
+version: 2
+
+models:
+  - name: stg_iati_bulk_data_datasets
+    description: The files registered on the IATI Registry, with the URL the Bulk Data Service caches each at
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: dataset
+        data_type: string
+        description: The file's name in the IATI Registry
+        data_tests:
+          - unique
+          - not_null
+      - name: prefix
+        data_type: string
+        description: The IATI Registry name of the file's publisher
+      - name: source_data_url
+        data_type: string
+        description: >
+          URL of the Bulk Data Service's copy of the file, null when it holds
+          no valid copy
+
+  - name: stg_iati_bulk_data_reporting_orgs
+    description: The publishers registered on the IATI Registry
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: prefix
+        data_type: string
+        description: The publisher's name in the IATI Registry
+        data_tests:
+          - unique
+          - not_null
+      - name: name
+        data_type: string
+        description: The publisher's full name
+      - name: organisation_identifier
+        data_type: string
+        description: The publisher's IATI organisation identifier
+      - name: default_licence_code
+        data_type: string
+        description: >
+          The IATI Registry's code for the licence the publisher's files take
+          by default, null when it declares none

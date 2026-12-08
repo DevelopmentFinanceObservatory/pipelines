@@ -109,6 +109,11 @@ models:
           dagster:
             group: world_bank_ids
     iati:
+      bulk_data:
+        +schema: iati
+        +meta:
+          dagster:
+            group: iati
       tables:
         +schema: iati
         +meta:

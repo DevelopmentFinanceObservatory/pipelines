@@ -65,6 +65,7 @@ select
     ranked_activities.prefix,
     ranked_activities.iati_identifier,
     ranked_activities.activity_link,
+    ranked_activities.dataset,
     ranked_activities.reporting_org_ref,
     ranked_activities.default_currency,
     ranked_activities.default_flow_type_code,
