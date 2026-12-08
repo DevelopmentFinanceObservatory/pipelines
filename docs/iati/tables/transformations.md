@@ -37,7 +37,7 @@ the hierarchy that reports it.
 ## Split by sector and recipient
 
 A transaction that names one sector takes it, and one that names several has its
-sector reported as `NotReported`. A transaction that names none has its value split
+sector reported as `CRSPurposeCodeNotReported`. A transaction that names none has its value split
 across its activity's sectors by their percentages. A sector is a 5-digit purpose code
 of the OECD's Development Assistance Committee (DAC), or a 3-digit DAC sector where no
 5-digit code is given. Sectors in other vocabularies are ignored.
@@ -88,7 +88,8 @@ Flow type, finance type, aid type and sector map to the concepts of the OECD's
 Creditor Reporting System (CRS), so IATI series share their constraints with the CRS:
 `crsTypeOfFlow`, `crsTypeOfFinance`, `crsCooperationModality` and `crsPurpose`. Each comes from the transaction, or else the
 activity's default, and aid types are read from the OECD DAC vocabulary only. A code
-that is missing, or that has no concept, is reported as `NotReported`.
+that is missing, or that has no concept, is reported as its property's not-reported node, such as
+`CRSTypeOfFlowNotReported`.
 
 ## Publish each transaction type as its own series
 
