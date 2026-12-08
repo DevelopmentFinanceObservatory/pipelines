@@ -877,7 +877,7 @@ unit_tests:
     expect:
       rows:
         - {transaction_link: t1, type_of_flow: "dcid:CRSTypeOfFlow10", type_of_finance: "dcid:CRSTypeOfFinance110", cooperation_modality: "dcid:CRSCooperationModalityC01", purpose_code: "dcid:CRSPurposeCode122", purpose_label: basic health (CRS Purpose)}
-        - {transaction_link: t2, type_of_flow: "dcid:NotReported", type_of_finance: "dcid:NotReported", cooperation_modality: "dcid:NotReported", purpose_code: "dcid:NotReported", purpose_label: not reported}
+        - {transaction_link: t2, type_of_flow: "dcid:CRSTypeOfFlowNotReported", type_of_finance: "dcid:CRSTypeOfFinanceNotReported", cooperation_modality: "dcid:CRSCooperationModalityNotReported", purpose_code: "dcid:CRSPurposeCodeNotReported", purpose_label: not reported}
 
   - name: unified_sums_pieces_that_share_a_statvar_extender_recipient_and_year
     model: int_iati_unified
@@ -923,7 +923,7 @@ unit_tests:
             measure_name: IATI disbursements
             type_of_flow: "dcid:CRSTypeOfFlow10"
             type_of_finance: "dcid:CRSTypeOfFinance110"
-            cooperation_modality: "dcid:NotReported"
+            cooperation_modality: "dcid:CRSCooperationModalityNotReported"
             purpose_code: "dcid:CRSPurposeCode12220"
             type_of_flow_label: official development assistance (CRS Flow)
             type_of_finance_label: standard grant (CRS Finance)
@@ -935,7 +935,7 @@ unit_tests:
           - {stat_type: "dcid:measuredValue", dcid_segment: null}
     expect:
       rows:
-        - statvar_dcid: "dcid:Amount_FinancialFlow_Gross_Disbursement_IATITransactionType3_CRSTypeOfFlow10_CRSTypeOfFinance110_NotReported_CRSPurposeCode12220_Nominal"
+        - statvar_dcid: "dcid:Amount_FinancialFlow_Gross_Disbursement_IATITransactionType3_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityNotReported_CRSPurposeCode12220_Nominal"
           statvar_name: "Official development assistance IATI disbursements for basic health care (standard grant; modality not reported)"
           constraint_properties: nettingBasis,financialFlowType,iatiTransactionType,crsTypeOfFlow,crsTypeOfFinance,crsCooperationModality,crsPurpose
 
@@ -957,7 +957,7 @@ unit_tests:
             financial_obligation_type: "dcid:Commitment"
             netting_basis: null
             measure_name: IATI commitments
-            type_of_flow: "dcid:NotReported"
+            type_of_flow: "dcid:CRSTypeOfFlowNotReported"
             type_of_finance: "dcid:CRSTypeOfFinance110"
             cooperation_modality: "dcid:CRSCooperationModalityC01"
             purpose_code: "dcid:CRSPurposeCode12220"
@@ -977,8 +977,8 @@ unit_tests:
             netting_basis: null
             measure_name: IATI commitments
             type_of_flow: "dcid:CRSTypeOfFlow10"
-            type_of_finance: "dcid:NotReported"
-            cooperation_modality: "dcid:NotReported"
+            type_of_finance: "dcid:CRSTypeOfFinanceNotReported"
+            cooperation_modality: "dcid:CRSCooperationModalityNotReported"
             purpose_code: "dcid:CRSPurposeCode12220"
             type_of_flow_label: official development assistance (CRS Flow)
             type_of_finance_label: not reported
@@ -995,9 +995,9 @@ unit_tests:
             financial_obligation_type: "dcid:Commitment"
             netting_basis: null
             measure_name: IATI commitments
-            type_of_flow: "dcid:NotReported"
-            type_of_finance: "dcid:NotReported"
-            cooperation_modality: "dcid:NotReported"
+            type_of_flow: "dcid:CRSTypeOfFlowNotReported"
+            type_of_finance: "dcid:CRSTypeOfFinanceNotReported"
+            cooperation_modality: "dcid:CRSCooperationModalityNotReported"
             purpose_code: "dcid:CRSPurposeCode12220"
             type_of_flow_label: not reported
             type_of_finance_label: not reported
@@ -1014,10 +1014,10 @@ unit_tests:
             financial_obligation_type: "dcid:Commitment"
             netting_basis: null
             measure_name: IATI commitments
-            type_of_flow: "dcid:NotReported"
-            type_of_finance: "dcid:NotReported"
-            cooperation_modality: "dcid:NotReported"
-            purpose_code: "dcid:NotReported"
+            type_of_flow: "dcid:CRSTypeOfFlowNotReported"
+            type_of_finance: "dcid:CRSTypeOfFinanceNotReported"
+            cooperation_modality: "dcid:CRSCooperationModalityNotReported"
+            purpose_code: "dcid:CRSPurposeCodeNotReported"
             type_of_flow_label: not reported
             type_of_finance_label: not reported
             cooperation_modality_label: null

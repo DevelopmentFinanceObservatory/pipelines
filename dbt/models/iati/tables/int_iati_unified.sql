@@ -1,10 +1,10 @@
 -- The converted pieces summed by year, StatVar, extender, recipient and
 -- publisher. Sums are rounded to cents, and those that round to zero, or have
 -- no piece with a dollar value, are left out.
-{%- set flow_missing = "type_of_flow = 'dcid:NotReported'" %}
-{%- set finance_missing = "type_of_finance = 'dcid:NotReported'" %}
-{%- set modality_missing = "cooperation_modality = 'dcid:NotReported'" %}
-{%- set purpose_missing = "purpose_code = 'dcid:NotReported'" %}
+{%- set flow_missing = "type_of_flow = 'dcid:CRSTypeOfFlowNotReported'" %}
+{%- set finance_missing = "type_of_finance = 'dcid:CRSTypeOfFinanceNotReported'" %}
+{%- set modality_missing = "cooperation_modality = 'dcid:CRSCooperationModalityNotReported'" %}
+{%- set purpose_missing = "purpose_code = 'dcid:CRSPurposeCodeNotReported'" %}
 with sums as (
     select
         year,

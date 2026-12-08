@@ -1,6 +1,6 @@
 -- Each piece in US dollars at the DAC table's rate for the year of its
 -- transaction date, with its codes mapped to DCIDs. A code that is missing, or
--- that the ontology does not hold, maps to NotReported.
+-- that the ontology does not hold, maps to its property's NotReported node.
 with rates as (
     select
         observation_about as currency_unit,
@@ -49,10 +49,10 @@ select
     transaction_types.measure_name,
     converted.value_usd,
     modality_codes.label as cooperation_modality_label,
-    coalesce(flow_codes.dcid, 'dcid:NotReported') as type_of_flow,
-    coalesce(finance_codes.dcid, 'dcid:NotReported') as type_of_finance,
-    coalesce(modality_codes.dcid, 'dcid:NotReported') as cooperation_modality,
-    coalesce(purpose_codes.dcid, 'dcid:NotReported') as purpose_code,
+    coalesce(flow_codes.dcid, 'dcid:CRSTypeOfFlowNotReported') as type_of_flow,
+    coalesce(finance_codes.dcid, 'dcid:CRSTypeOfFinanceNotReported') as type_of_finance,
+    coalesce(modality_codes.dcid, 'dcid:CRSCooperationModalityNotReported') as cooperation_modality,
+    coalesce(purpose_codes.dcid, 'dcid:CRSPurposeCodeNotReported') as purpose_code,
     coalesce(flow_codes.label, 'not reported') as type_of_flow_label,
     coalesce(finance_codes.label, 'not reported') as type_of_finance_label,
     coalesce(purpose_codes.label, 'not reported') as purpose_label
