@@ -726,16 +726,16 @@ models:
         description: DCID of the IATI transaction type
       - name: type_of_flow
         data_type: string
-        description: DCID of the flow type, NotReported when missing or unmapped
+        description: DCID of the flow type, CRSTypeOfFlowNotReported when missing or unmapped
       - name: type_of_finance
         data_type: string
-        description: DCID of the type of finance, NotReported when missing or unmapped
+        description: DCID of the type of finance, CRSTypeOfFinanceNotReported when missing or unmapped
       - name: cooperation_modality
         data_type: string
-        description: DCID of the aid modality, NotReported when missing or unmapped
+        description: DCID of the aid modality, CRSCooperationModalityNotReported when missing or unmapped
       - name: purpose_code
         data_type: string
-        description: DCID of the sector, NotReported when missing or unmapped
+        description: DCID of the sector, CRSPurposeCodeNotReported when missing or unmapped
       - name: measurement_qualifier
         data_type: string
         description: DCID qualifying how the value is measured, nominal throughout
