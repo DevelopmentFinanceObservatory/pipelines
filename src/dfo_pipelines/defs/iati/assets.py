@@ -189,6 +189,30 @@ STATVAR_COLUMN_TO_PROPERTY = {
     "cooperation_modality": "crsCooperationModality",
     "purpose_code": "crsPurpose",
 }
+# Stand-ins for a CRS code a transaction leaves out, one per enum, until the
+# ontology defines them.
+NOT_REPORTED_NODES = [
+    (
+        "dcid:CRSTypeOfFlowNotReported",
+        "dcid:CRSTypeOfFlowEnum",
+        "flow type not reported",
+    ),
+    (
+        "dcid:CRSTypeOfFinanceNotReported",
+        "dcid:CRSTypeOfFinanceEnum",
+        "finance type not reported",
+    ),
+    (
+        "dcid:CRSCooperationModalityNotReported",
+        "dcid:CRSCooperationModalityEnum",
+        "modality not reported",
+    ),
+    (
+        "dcid:CRSPurposeCodeNotReported",
+        "dcid:CRSPurposeCodeEnum",
+        "purpose not reported",
+    ),
+]
 OBSERVATION_PROPERTY_TO_COLUMN = {
     "variable": "variable",
     "date": "date",
@@ -270,6 +294,8 @@ def export_iati_bundle(
 
     for party in warehouse.get_rows(UNRESOLVED_PARTIES_MODEL):
         manager.add_node(**party)
+    for dcid, enum, name in NOT_REPORTED_NODES:
+        manager.add_node(dcid=dcid, type_of=enum, name=name)
 
     statvars = warehouse.get_rows(STATVAR_MODEL)
     with tempfile.TemporaryDirectory() as staging_dir:
