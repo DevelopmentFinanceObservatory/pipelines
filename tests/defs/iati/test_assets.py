@@ -1,3 +1,5 @@
+import json
+import logging
 from datetime import UTC, date, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -9,6 +11,7 @@ import pytest
 from upath import UPath
 
 from dfo_pipelines.defs.iati.assets import (
+    export_iati_bundle,
     iati_bulk_data_landing,
     iati_bulk_data_raw_tables,
     iati_bulk_data_source,
@@ -30,6 +33,7 @@ from tests.helpers import (
     materialization,
     materialize_landing,
     record_observation,
+    warehouse_with_tables,
 )
 
 ETAG = '"zip-etag"'
@@ -252,3 +256,116 @@ def test_raw_tables_record_the_landings_release_date(
 
     [metadata] = warehouse.get_rows(f"iati.{metadata_table}")
     assert metadata["source_release_date"] == release_date
+
+
+EXPORT_MODELS_SQL = (
+    "create schema iati",
+    """
+    create table iati.iati_source as select
+        'source/Source1' as dcid, 'Source One' as name, 'About the source.' as description,
+        'https://example.org/' as url, 'example.org' as domain
+    """,
+    """
+    create table iati.iati_dataset as select
+        'dcid:dataset/Dataset1' as dcid, 'Dataset One' as name,
+        'About the dataset.' as description, 'https://example.org/dataset' as url,
+        'dcid:source/Source1' as is_part_of
+    """,
+    """
+    create table iati.dc_iati_provenance as
+    select * from (values
+        ('pub-a', 'IATIPublisherA', ['https://example.org/a.xml']),
+        ('pub-b', 'IATIPublisherB', null)
+    ) as publishers (prefix, dcid, source_data_url)
+    cross join (select
+        'IATI data' as name,
+        'dcid:source/Source1' as source,
+        'dcid:dataset/Dataset1' as is_part_of,
+        'https://example.org/publisher' as url,
+        '2026' as partial_observation_date
+    )
+    """,
+    """
+    create table iati.dc_iati_unresolved_parties as select
+        'dcid:IATIUnresolvedParty/pub-a' as dcid,
+        'dcid:IATIUnresolvedParty' as type_of,
+        'unidentified provider named by Publisher A (IATI)' as name
+    """,
+    """
+    create table iati.dc_iati_statvars as select
+        'dcid:Variable1' as dcid, 'Variable One' as name,
+        'dcid:FinancialFlow' as population_type, 'dcid:amount' as measured_property,
+        'dcid:measuredValue' as stat_type,
+        'iatiTransactionType' as constraint_properties,
+        'dcid:IATITransactionType3' as iati_transaction_type,
+        'financingExtender,financingRecipient' as observation_properties
+    """,
+    """
+    create table iati.dc_iati_observations as select
+        'dcid:Variable1' as variable, 2025 as date,
+        'dcid:IATIUnresolvedParty/pub-a' as financing_extender,
+        'dcid:country/KEN' as financing_recipient, 1.5::double as value,
+        'dcid:CurrencyUSD' as unit,
+        'dcid:AdministrativeData' as measurement_method, 'pub-a' as prefix
+    """,
+)
+
+
+def test_export_writes_a_folder_per_publisher_under_one_dataset(
+    tmp_path: Path,
+) -> None:
+    """Test each publisher gets its provenance, observations only where it has
+    some, and the Dataset alone carries the conversion recipe"""
+    out_dir = UPath(tmp_path / "bundle")
+    out_dir.mkdir()
+    with patch(
+        "dfo_pipelines.defs.iati.assets.DOCS_DIR",
+        Path(__file__).parents[2] / "data_commons" / "fixtures" / "docs",
+    ):
+        counts = export_iati_bundle(
+            warehouse=warehouse_with_tables(tmp_path, *EXPORT_MODELS_SQL),
+            out_dir=out_dir,
+            log=logging.getLogger(__name__),
+        )
+
+    bundle = Path(str(out_dir))
+    assert sorted(
+        path.relative_to(bundle).as_posix() for path in bundle.rglob("*.*")
+    ) == [
+        "config.json",
+        "custom_nodes.mcf",
+        "provenance.mcf",
+        "pub-a/observations.csv",
+        "pub-a/provenance.mcf",
+        "pub-b/provenance.mcf",
+    ]
+    assert counts == {"observation_count": 1, "statvar_count": 1, "provenance_count": 2}
+
+    config = json.loads((bundle / "config.json").read_text())
+    assert config["includeInputSubdirs"] is True
+    assert [
+        (entry["pattern"], entry["provenance"]) for entry in config["inputFiles"]
+    ] == [
+        ("pub-a/provenance.mcf", "dcid:provenance/IATIPublisherA"),
+        ("pub-a/observations.csv", "dcid:provenance/IATIPublisherA"),
+        ("pub-b/provenance.mcf", "dcid:provenance/IATIPublisherB"),
+        ("*.mcf", "dcid:provenance/IATI"),
+    ]
+    # The loader rejects a file with a column its entry neither maps nor ignores.
+    for entry in config["inputFiles"]:
+        if entry["pattern"].endswith(".csv"):
+            header = (bundle / entry["pattern"]).read_text().splitlines()[0]
+            assert set(header.split(",")) <= {
+                *entry["columnMappings"].values(),
+                *entry.get("ignoreColumns", []),
+            }
+
+    root_nodes = (bundle / "provenance.mcf").read_text()
+    assert (
+        "conversionRecipe: dcid:ConversionRecipeDAC"
+        in root_nodes.split("Node: dcid:dataset/Dataset1")[1].split("\n\n")[0]
+    )
+    for prefix in ("pub-a", "pub-b"):
+        provenance = (bundle / prefix / "provenance.mcf").read_text()
+        assert "dataTransformationDescription: " in provenance
+        assert "conversionRecipe" not in provenance
