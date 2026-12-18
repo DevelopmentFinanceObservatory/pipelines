@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from contextlib import ExitStack
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import cache
 from pathlib import Path
 from types import MappingProxyType
@@ -8,9 +8,13 @@ from typing import Any, Self
 
 import dagster as dg
 import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
 from dagster_duckdb import DuckDBResource
+from upath import UPath
 
 from dfo_pipelines.definitions import defs
+from dfo_pipelines.extraction.metadata import write_extraction_metadata
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
 from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
 
@@ -51,6 +55,48 @@ def materialize_landing(
             **resources,
         },
         instance=instance,
+        raise_on_error=raise_on_error,
+    )
+
+
+def write_landing_directory(
+    directory: Path,
+    *,
+    tables: Mapping[str, pa.Table],
+    downloaded_at: datetime = datetime(2026, 8, 3, 12, tzinfo=UTC),
+    release_dates: Mapping[str, date] = MappingProxyType({"source": date(2026, 7, 7)}),
+) -> Path:
+    """A landing directory holding each of `tables` as a parquet file under its stem,
+    with the extraction metadata"""
+    directory.mkdir(parents=True)
+    for stem, table in tables.items():
+        pq.write_table(table, directory / f"{stem}.parquet")
+    write_extraction_metadata(
+        UPath(directory),
+        downloaded_at=downloaded_at,
+        run_id="example-run",
+        release_dates=release_dates,
+    )
+    return directory
+
+
+def load_raw_tables(
+    assets: dg.AssetsDefinition,
+    *,
+    warehouse: DuckDBWarehouseResource,
+    directory: Path,
+    raise_on_error: bool = True,
+) -> dg.ExecuteInProcessResult:
+    """Run the raw tables in a run whose landing asset returned `directory`"""
+    [landing_key] = assets.keys_by_input_name.values()
+
+    @dg.asset(key=landing_key)
+    def landing() -> str:
+        return str(directory)
+
+    return dg.materialize(
+        [landing, assets],
+        resources={"warehouse": warehouse},
         raise_on_error=raise_on_error,
     )
 

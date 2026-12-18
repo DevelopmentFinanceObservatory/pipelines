@@ -35,7 +35,7 @@ models:
         data_type: string
         description: >
           DAC code of the recipient the spending reached. A null recipient on a
-          fixed_purpose proxy row (a proxy row with a null share_channel) or
+          fixed_purpose proxy row (a proxy row with a null share_channel_code) or
           an unallocated row is mapped to 9998, "Bilateral,
           unallocated/unspecified". A null on any other row stays null and fails
           the not_null test.

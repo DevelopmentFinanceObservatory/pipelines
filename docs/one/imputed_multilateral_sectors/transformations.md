@@ -23,14 +23,7 @@ tokens. The release date of each file comes from the `-vYYYYMMDD` suffix of its 
 annotations. `one_imputed_multilateral_sectors_source` observes the tokens and the release dates daily, so the
 pipeline reruns when any of them changes, and the observation fails when a label carries no date.
 
-`one_imputed_multilateral_sectors_landing` reads the rows of `oda-data`'s `one.crs.imputed_multilateral_oda`
-indicator through an `oda_data.Context` whose `releases` pin the CRS and Members' Total Use to the observed
-tokens. Before that compute, the run stops when either bulk file's URL or token differs from the observed one,
-when either label carries no release date, or when the installed `oda-data` is not the version observed. The
-context then compares the token `oda_reader` recorded for each file it delivered with the pinned one, because
-`oda_reader` can deliver an older copy from its mirror when the OECD refuses a download. A file of another
-release raises `ReleaseMismatchError` before `oda-data` reads it, and the run writes no parquet file and no
-metadata. A copy already in `oda_reader`'s cache is read only when it carries the pinned token.
+The figures are computed from the two releases observed, and the data records the dates of those releases.
 
 ## Mark the partial year
 

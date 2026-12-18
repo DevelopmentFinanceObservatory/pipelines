@@ -7,8 +7,8 @@ sources:
       - name: raw_dac1
         description: >
           The DAC1 bulk file, one row per donor, part, aid type, flow, amount
-          type and year, loaded by oecd_dac1_raw_table with the donor and part
-          columns renamed.
+          type and year, loaded by oecd_dac1_raw_table, which
+          renames the columns staging reads to the names below.
         config:
           meta:
             dagster:
@@ -26,15 +26,15 @@ sources:
                   - Value
         columns:
           - name: donor_code
-            data_type: bigint
+            data_type: integer
             description: >
               DAC code of the donor, which is a country, EU Institutions (918)
               or a group total such as DAC Countries, Total (20001)
           - name: AIDTYPE
-            data_type: bigint
+            data_type: integer
             description: DAC1 aid type code, e.g. 1010 for total official development assistance
           - name: FLOWS
-            data_type: bigint
+            data_type: integer
             description: DAC1 fund flow code, e.g. 1140 for net disbursements
           - name: AMOUNTTYPE
             data_type: varchar
@@ -42,7 +42,7 @@ sources:
               Price basis of the value: A for current US dollars, D for constant
               US dollars of the DAC base year, N for national currency
           - name: Year
-            data_type: bigint
+            data_type: integer
             description: Year the value refers to
           - name: Value
             data_type: double

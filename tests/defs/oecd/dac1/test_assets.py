@@ -1,11 +1,8 @@
 import json
-from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 import dagster as dg
-from oda_reader import bulk_download_dac1
-from oda_reader.dac1 import DAC1_BULK_LABEL
 from oda_reader.download.download_tools import DAC1_FLOW_URL
 from upath import UPath
 
@@ -22,7 +19,6 @@ from tests.helpers import exported_directory, warehouse_with_tables
 DAC1_TEST_URL = "https://webfs-dcd.oecd.org/data/dac1/DAC1.parquet"
 
 VERSION = "0x8DEDC2882EAC20B"
-SOURCE_RELEASE_DATE = date(2026, 7, 7)
 
 
 def test_dac1_source_observes_the_dac1_bulk_file() -> None:
@@ -55,32 +51,16 @@ OBSERVATION = Observation(
 )
 
 
-def test_fetch_dac1_dates_the_release_from_the_url(tmp_path: Path) -> None:
-    """Test the landing asset fetches the DAC1 bulk file its source observed and dates
-    the release from its URL"""
-    with (
-        patch(
-            "dfo_pipelines.defs.oecd.dac1.assets.fetch_bulk_file", autospec=True
-        ) as fetch,
-        patch(
-            "dfo_pipelines.defs.oecd.dac1.assets.fetch_bulk_file_release_date",
-            return_value=SOURCE_RELEASE_DATE,
-        ) as dating,
-    ):
+def test_fetch_dac1_fetches_the_release_observed(tmp_path: Path) -> None:
+    """Test the landing asset fetches the DAC1 release its source observed"""
+    with patch(
+        "dfo_pipelines.defs.oecd.dac1.assets.fetch_bulk_file", autospec=True
+    ) as fetch:
         fetch_dac1(UPath(tmp_path), OBSERVATION)
-        arguments = dict(fetch.call_args.kwargs)
-        assert arguments.pop("release_date")(DAC1_TEST_URL) == SOURCE_RELEASE_DATE
 
-    dating.assert_called_once_with(DAC1_TEST_URL)
-    assert arguments == {
-        "dataset": "dac1",
-        "flow_url": DAC1_FLOW_URL,
-        "label": DAC1_BULK_LABEL,
-        "observed_url": DAC1_TEST_URL,
-        "observed_version": VERSION,
-        "download": bulk_download_dac1,
-        "downloaded_name": "table1_data.parquet",
-    }
+    fetch.assert_called_once_with(
+        UPath(tmp_path) / "dac1.parquet", dataset="dac1", observed_version=VERSION
+    )
 
 
 FLOW_STATVAR = "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType8864_Nominal"

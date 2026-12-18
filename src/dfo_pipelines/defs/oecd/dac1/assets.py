@@ -1,5 +1,4 @@
 import dagster as dg
-from oda_reader import bulk_download_dac1
 from oda_reader.dac1 import DAC1_BULK_LABEL
 from oda_reader.download.download_tools import DAC1_FLOW_URL
 from upath import UPath
@@ -17,7 +16,6 @@ from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.extraction.oecd import (
     DAC_COLUMN_RENAMES,
     fetch_bulk_file,
-    fetch_bulk_file_release_date,
     resolve_bulk_file,
 )
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
@@ -53,13 +51,7 @@ def fetch_dac1(directory: UPath, observation: Observation) -> FetchedRelease:
     return fetch_bulk_file(
         directory / "dac1.parquet",
         dataset="dac1",
-        flow_url=DAC1_FLOW_URL,
-        label=DAC1_BULK_LABEL,
-        observed_url=observation.metadata["dagster/uri"],
         observed_version=observation.metadata["version"],
-        download=bulk_download_dac1,
-        downloaded_name="table1_data.parquet",
-        release_date=fetch_bulk_file_release_date,
     )
 
 

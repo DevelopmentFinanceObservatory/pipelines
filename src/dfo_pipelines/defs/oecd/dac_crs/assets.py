@@ -1,5 +1,4 @@
 import dagster as dg
-from oda_reader import bulk_download_crs
 from oda_reader.download.download_tools import CRS_FLOW_URL
 from upath import UPath
 
@@ -16,6 +15,7 @@ from dfo_pipelines.extraction.oecd import (
     CRS_BULK_LABEL,
     fetch_bulk_file,
     fetch_label_release_date,
+    observed_release_date,
     resolve_bulk_file,
 )
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
@@ -33,7 +33,7 @@ def oecd_dac_crs_source() -> dg.ObserveResult:
 
     The source is observed daily via calls to the OECD API. The release date is part
     of the data version because the OECD can correct a label after it replaces the
-    file, and the landing reads its release date from the label.
+    file, and the landing records the release date observed.
     """
     url, version = resolve_bulk_file(flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL)
     release_date = fetch_label_release_date("crs")
@@ -55,13 +55,8 @@ def fetch_dac_crs(directory: UPath, observation: Observation) -> FetchedRelease:
     return fetch_bulk_file(
         directory / "dac_crs.parquet",
         dataset="crs",
-        flow_url=CRS_FLOW_URL,
-        label=CRS_BULK_LABEL,
-        observed_url=observation.metadata["dagster/uri"],
         observed_version=observation.metadata["version"],
-        download=bulk_download_crs,
-        downloaded_name="CRS.parquet",
-        release_date=lambda _: fetch_label_release_date("crs"),
+        release_date=observed_release_date(observation.metadata, key="release_date"),
     )
 
 

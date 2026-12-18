@@ -20,6 +20,8 @@ The source asset and the landing asset must agree on the version and bypass the 
 
 Rename, cast and fix in the raw table load or in staging, never in the download. DuckDB ignores identifier case, so columns whose names differ only in case, such as a code column and its label, collide on load: aliasing them by name binds both aliases to the same column. Alias them by position.
 
+A file a reader library converts, as `oda_reader` does the DAC1, DAC2a and DAC2b CSVs, lands as the library delivers it. Record the library's version in the landing's metadata, so the file can be traced to the code that produced it.
+
 ### Read the upstream's value, do not rebuild it
 
 A downstream asset reads its upstream's path from the value the upstream returned, not by rebuilding it from the resource.

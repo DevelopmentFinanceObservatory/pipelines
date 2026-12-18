@@ -1,28 +1,31 @@
 import re
 import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Mapping
 from datetime import date
-from email.utils import parsedate_to_datetime
-from pathlib import Path
-from typing import Literal
+from importlib.metadata import version as installed_version
+from typing import Any, Literal
 
-import httpx
-from oda_reader import cache_info, label_release
-from oda_reader.download.download_tools import (
-    DEFAULT_HEADERS,
-    get_bulk_file_url_with_version,
-)
+from oda_reader import BulkFileNotCachedError, label_release, release, scan
+from oda_reader.download.download_tools import get_bulk_file_url_with_version
 from upath import UPath
 
 from dfo_pipelines.extraction.metadata import FetchedRelease
 
-RELEASE_DATE_TIMEOUT_SECONDS = 30
-
 CRS_BULK_LABEL = "CRS-Parquet"
 
-# DAC parquet column pairs differ only in case, which DuckDB and BigQuery can't hold.
+# The raw tables' names for the DAC1, DAC2a and DAC2b columns staging reads, and for
+# the donor, recipient and part names.
 DAC_COLUMN_RENAMES = {
+    # Files as oda_reader converts them
+    "aidtype_code": "AIDTYPE",
+    "flows_code": "FLOWS",
+    "amounttype_code": "AMOUNTTYPE",
+    "data_type_code": "DATATYPE",
+    "year": "Year",
+    "value": "Value",
+    # Files landed under the published names, whose column pairs differ only in case,
+    # which DuckDB and BigQuery can't hold
     "DONOR": "donor_code",
     "Donor": "donor_name",
     "RECIPIENT": "recipient_code",
@@ -91,113 +94,115 @@ def fetch_label_release_date(dataset: Literal["crs", "multisystem"]) -> date:
     return parse_release_date(release_id, label=dataset)
 
 
-def fetch_bulk_file_release_date(url: str) -> date:
-    """The date OECD last published a bulk file, from its Last-Modified header
-
-    The DAC1, DAC2a and DAC2b annotation labels carry no date, unlike the CRS one.
-    A one-byte ranged GET reads the header, since the host refuses HEAD requests.
+def observed_release_date(metadata: Mapping[str, Any], *, key: str) -> date:
+    """The release date a source's observation recorded under `key`
 
     Raises:
-        ValueError: If the response carries no Last-Modified header.
+        ValueError: If the observation recorded none, as those made before the
+            source recorded release dates.
     """
-    response = httpx.get(
-        url,
-        headers={**DEFAULT_HEADERS, "Range": "bytes=0-0"},
-        timeout=RELEASE_DATE_TIMEOUT_SECONDS,
-        follow_redirects=True,
-    )
-    response.raise_for_status()
-    last_modified = response.headers.get("Last-Modified")
-    if last_modified is None:
-        raise ValueError(f"Bulk file release date: no Last-Modified header for {url}")
-    return parsedate_to_datetime(last_modified).date()
+    if key not in metadata:
+        raise ValueError(
+            f"The observation records no {key}, so the release observed cannot be "
+            "dated: observe the source again"
+        )
+    return date.fromisoformat(metadata[key])
 
 
-def verify_delivered_release(dataset: str, *, observed_version: str) -> None:
-    """Refuse a downloaded bulk file that is not the release observed
+def _refuse_another_release(
+    dataset: str, version: str, *, observed_version: str, stage: str
+) -> None:
+    """Raise when `version`, the one available or delivered as `stage` says, is not the
+    one observed"""
+    if version != observed_version:
+        raise ValueError(
+            f"The {dataset!r} release {stage} is {version}, but {observed_version} was "
+            "observed. Observe the source again if the OECD has republished it, or "
+            "rerun the landing later if the mirror lags"
+        )
 
-    oda_reader serves an older copy from its mirror, with only a warning, when the
-    OECD refuses the download, and the OECD can republish between the observation and
-    the download. oda_reader's raw cache records the version of the bytes delivered.
-    Call this after the download.
+
+def verify_release_available(
+    dataset: Literal["crs", "dac1", "dac2a", "dac2b", "multisystem"],
+    *,
+    observed_version: str,
+) -> None:
+    """Refuse when the release a download would deliver is not the one observed
+
+    An observation records only a token the OECD itself announces, because the mirror
+    can lag and would move the data version backwards. A landing accepts a copy from
+    the OECD or from oda_reader's mirror when its token is the one observed: the token
+    names the bytes, and oda_reader checks a mirror copy's SHA-256. oda_reader gives
+    the mirror's token only when the OECD refuses to give its own.
+
+    Nothing is downloaded, so the release delivered still has to be checked. That
+    check alone decides when no version is available to compare, as when the version
+    request times out.
 
     Args:
-        dataset: oda_reader's name for the bulk file, such as "crs".
+        dataset: oda_reader's name for the bulk file.
         observed_version: The bulk file's version when its source was observed.
 
     Raises:
-        ValueError: If the cache holds no file of the dataset, or the newest one is
-            not the observed version.
+        ValueError: If the version available is not the one observed.
     """
-    delivered = max(
-        (file for file in cache_info() if file.dataset == dataset),
-        key=lambda file: file.downloaded,
-        default=None,
+    # An empty cache has no copy whose token could stand in for the one available.
+    # refresh also renews the cached annotations that oda_data resolves the URL from.
+    with tempfile.TemporaryDirectory() as cache_directory:
+        try:
+            available = release(dataset, cache_dir=cache_directory, refresh=True)
+        except BulkFileNotCachedError:
+            return
+    _refuse_another_release(
+        dataset, available, observed_version=observed_version, stage="available"
     )
-    if delivered is None:
-        raise ValueError(
-            f"oda_reader's cache records no {dataset!r} file, so the release "
-            "delivered is unknown: rerun the landing"
-        )
-    if delivered.release != observed_version:
-        raise ValueError(
-            f"The {dataset!r} file delivered (source: {delivered.source}) is another "
-            f"release: {delivered.release} was delivered and {observed_version} "
-            "observed. Rerun the landing"
-        )
 
 
 def fetch_bulk_file(
     file_path: UPath,
     *,
-    dataset: str,
-    flow_url: str,
-    label: str,
-    observed_url: str,
+    dataset: Literal["crs", "dac1", "dac2a", "dac2b"],
     observed_version: str,
-    download: Callable[..., object],
-    downloaded_name: str,
-    release_date: Callable[[str], date],
+    release_date: date | None = None,
 ) -> FetchedRelease:
-    """Download the bulk file `label` lists at `flow_url` to `file_path`, as observed
+    """Write the release of an OECD bulk file that was observed to `file_path`
+
+    The file is written as oda_reader delivers it: the CRS as published, and DAC1,
+    DAC2a and DAC2b as the parquet file oda_reader converts the published CSV to, under
+    its column names. The metadata records the oda_reader version that delivered it.
 
     Args:
         file_path: Path in the landing directory the bulk file is written to.
-        dataset: oda_reader's name for the bulk file, such as "crs".
-        flow_url: The OECD dataflow URL listing the bulk file.
-        label: The bulk file's label in the dataflow's annotations.
-        observed_url: The bulk file's URL when its source was observed.
+        dataset: oda_reader's name for the bulk file.
         observed_version: The bulk file's version when its source was observed.
-        download: oda_reader's bulk download function for the file.
-        downloaded_name: Name of the file `download` writes.
-        release_date: Date the OECD released the bulk file, from its URL.
+        release_date: Date of the release, from its observation. By default, the
+            Last-Modified date delivered with the file, for the DAC1, DAC2a and
+            DAC2b files, whose annotation labels carry no date.
 
     Raises:
-        ValueError: If the bulk file's URL or version differs from the observed one
-            before the download, or the file delivered is not the observed version.
+        ValueError: If the version available or delivered is not the one observed, or
+            the release has no date.
     """
-    # Read the date before the version check, which then refuses a date that
-    # belongs to a release published since the observation.
-    released = release_date(observed_url)
-    # Check before downloading. The cache-bypassing resolve refreshes
-    # oda_reader's cached annotation, so the download, which re-resolves the URL
-    # without a bypass, sees the version observed.
-    url, version = resolve_bulk_file(flow_url=flow_url, label=label)
-    if (url, version) != (observed_url, observed_version):
-        raise ValueError(
-            f"Bulk file {label!r} moved from {observed_url} at {observed_version} "
-            f"to {url} at {version} after it was observed: observe it again"
+    verify_release_available(dataset, observed_version=observed_version)
+    # A cache of its own holds no file of an older release or URL for oda_reader to
+    # fall back on, and no other download writes to it.
+    with tempfile.TemporaryDirectory() as cache_directory:
+        table = scan(dataset, cache_dir=cache_directory)
+        _refuse_another_release(
+            dataset, table.release, observed_version=observed_version, stage="delivered"
         )
-    # oda_reader writes only to local disk.
-    with tempfile.TemporaryDirectory() as working_directory:
-        # The raw cache records the version delivered, which the check below reads.
-        download(save_to_path=working_directory, use_raw_cache=True)
-        verify_delivered_release(dataset, observed_version=observed_version)
-        with (
-            (Path(working_directory) / downloaded_name).open("rb") as downloaded,
-            file_path.open("wb") as landed,
-        ):
-            shutil.copyfileobj(downloaded, landed)
+        released = release_date or table.published
+        if released is None:
+            raise ValueError(
+                f"The {dataset!r} file was delivered without a Last-Modified date, "
+                "so its release cannot be dated"
+            )
+        with table.path.open("rb") as delivered, file_path.open("wb") as landed:
+            shutil.copyfileobj(delivered, landed)
     return FetchedRelease(
-        release_dates={"source": released}, metadata={"version": observed_version}
+        release_dates={"source": released},
+        metadata={
+            "version": observed_version,
+            "package_version": installed_version("oda-reader"),
+        },
     )
