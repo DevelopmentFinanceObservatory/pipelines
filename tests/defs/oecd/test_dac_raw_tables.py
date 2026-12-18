@@ -59,7 +59,8 @@ def publish(
         def send(
             adapter: HTTPAdapter, request: requests.PreparedRequest, **_: object
         ) -> requests.Response:
-            is_file = request.url == BULK_FILE_URL
+            # oda_reader adds a query to get past the OECD's cache, which its server ignores.
+            is_file = (request.url or "").partition("?")[0] == BULK_FILE_URL
             return adapter.build_response(
                 request,
                 HTTPResponse(
