@@ -226,9 +226,7 @@ def test_fetch_bulk_file_lands_the_release_observed_when_the_version_request_fai
     to the version delivered"""
     oecd_hosts.publish(
         DAC1_URL,
-        BulkFile(
-            OBSERVED_FILE, VERSION, probe_status=HTTPStatus.SERVICE_UNAVAILABLE
-        ),
+        BulkFile(OBSERVED_FILE, VERSION, probe_status=HTTPStatus.SERVICE_UNAVAILABLE),
     )
 
     fetch_bulk_file(
