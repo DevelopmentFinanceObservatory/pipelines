@@ -23,7 +23,7 @@ dependencies = [
     "universal-pathlib>=0.3.10",
     "pandas>=3.0.5",
     "imf-reader>=2.3.0",
-    "dcp-tools>=1.2.1",
+    "dcp-tools>=1.2.2",
     "dfo-ontology",
     "oda-data>=3.0.1",
     "pyyaml>=6.0",
@@ -144,8 +144,9 @@ required-version = ">=0.9.17"
 # needs `exclude-newer-package = { <name> = false }` until it ages past the gate.
 # Git sources (dfo-ontology) are outside the gate.
 exclude-newer = "7 days"
-# Drop this once oda-reader 1.18.0 is seven days old.
-exclude-newer-package = { oda-reader = false }
+# Drop each entry once its release is seven days old: oda-reader 1.18.0 and
+# dcp-tools 1.2.2.
+exclude-newer-package = { oda-reader = false, dcp-tools = false }
 # datacommons-db (via dcp-tools -> datacommons-admin) declares `setuptools<=80.0.0`
 # and does not import setuptools. 80.0.0 carries advisories fixed in 83.0.0 and 84.1.0.
 # Remove the override once datacommons-db drops the pin.
