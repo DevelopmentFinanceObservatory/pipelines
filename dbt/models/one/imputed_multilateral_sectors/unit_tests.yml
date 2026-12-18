@@ -8,10 +8,10 @@ unit_tests:
     given:
       - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors')
         rows:
-          - {donor_code: 1, recipient_code: 100, channel_code: 901, purpose_code: 11110, year: 2023, value: 10.0, allocation_status: imputed, share_channel_code: 901}
-          - {donor_code: 1, recipient_code: 100, channel_code: 902, purpose_code: 11110, year: 2023, value: 5.0, allocation_status: stale_share, share_channel_code: 902}
-          - {donor_code: 1, recipient_code: 100, channel_code: 903, purpose_code: 11110, year: 2023, value: 2.0, allocation_status: proxy, share_channel_code: 950}
-          - {donor_code: 1, recipient_code: null, channel_code: 904, purpose_code: null, year: 2023, value: 3.0, allocation_status: unallocated, share_channel_code: null}
+          - {provider: "1", recipient: "100", channel: "901", sector: "11110", year: 2023, value: 10.0, allocation_status: imputed, share_channel: 901}
+          - {provider: "1", recipient: "100", channel: "902", sector: "11110", year: 2023, value: 5.0, allocation_status: stale_share, share_channel: 902}
+          - {provider: "1", recipient: "100", channel: "903", sector: "11110", year: 2023, value: 2.0, allocation_status: proxy, share_channel: 950}
+          - {provider: "1", recipient: null, channel: "904", sector: null, year: 2023, value: 3.0, allocation_status: unallocated, share_channel: null}
     expect:
       rows:
         - {donor_code: "1", recipient_code: "100", channel_code: "901", purpose_code: "11110", year: 2023, value: 10.0}
@@ -23,15 +23,15 @@ unit_tests:
     model: stg_imputed_multilateral_sectors
     description: >
       A fixed_purpose proxy row (e.g. UN peacekeeping core contributions under
-      channel 41310) is a proxy row with a null share_channel_code and a null
+      channel 41310) is a proxy row with a null share_channel and a null
       recipient_code; it comes out mapped to DAC code 9998, "Bilateral,
       unallocated/unspecified". A normal imputed row's recipient is left
       unchanged.
     given:
       - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors')
         rows:
-          - {donor_code: 1, recipient_code: null, channel_code: 41310, purpose_code: 15230, year: 2023, value: 2.0, allocation_status: proxy, share_channel_code: null}
-          - {donor_code: 1, recipient_code: 100, channel_code: 901, purpose_code: 11110, year: 2023, value: 10.0, allocation_status: imputed, share_channel_code: 901}
+          - {provider: "1", recipient: null, channel: "41310", sector: "15230", year: 2023, value: 2.0, allocation_status: proxy, share_channel: null}
+          - {provider: "1", recipient: "100", channel: "901", sector: "11110", year: 2023, value: 10.0, allocation_status: imputed, share_channel: 901}
     expect:
       rows:
         - {donor_code: "1", recipient_code: "9998", channel_code: "41310", purpose_code: "15230", year: 2023, value: 2.0}
@@ -46,7 +46,7 @@ unit_tests:
     given:
       - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors')
         rows:
-          - {donor_code: 1, recipient_code: null, channel_code: 904, purpose_code: null, year: 2023, value: 3.0, allocation_status: unallocated, share_channel_code: null}
+          - {provider: "1", recipient: null, channel: "904", sector: null, year: 2023, value: 3.0, allocation_status: unallocated, share_channel: null}
     expect:
       rows:
         - {donor_code: "1", recipient_code: "9998", channel_code: "904", purpose_code: "998", year: 2023, value: 3.0}
@@ -55,17 +55,17 @@ unit_tests:
     model: stg_imputed_multilateral_sectors
     description: >
       A null recipient_code is legitimate only on an unallocated row or a
-      fixed_purpose proxy row (proxy with a null share_channel_code); a null
+      fixed_purpose proxy row (proxy with a null share_channel); a null
       purpose_code only on an unallocated row. Every other null comes out
       unchanged, so the not_null tests on recipient_code and purpose_code fail
       on malformed upstream data instead of it being published as 9998 or 998.
     given:
       - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors')
         rows:
-          - {donor_code: 1, recipient_code: null, channel_code: 901, purpose_code: 11110, year: 2023, value: 1.0, allocation_status: imputed, share_channel_code: 901}
-          - {donor_code: 1, recipient_code: 100, channel_code: 902, purpose_code: null, year: 2023, value: 2.0, allocation_status: stale_share, share_channel_code: 902}
-          - {donor_code: 1, recipient_code: null, channel_code: 903, purpose_code: 11110, year: 2023, value: 3.0, allocation_status: proxy, share_channel_code: 950}
-          - {donor_code: 1, recipient_code: null, channel_code: 41310, purpose_code: null, year: 2023, value: 4.0, allocation_status: proxy, share_channel_code: null}
+          - {provider: "1", recipient: null, channel: "901", sector: "11110", year: 2023, value: 1.0, allocation_status: imputed, share_channel: 901}
+          - {provider: "1", recipient: "100", channel: "902", sector: null, year: 2023, value: 2.0, allocation_status: stale_share, share_channel: 902}
+          - {provider: "1", recipient: null, channel: "903", sector: "11110", year: 2023, value: 3.0, allocation_status: proxy, share_channel: 950}
+          - {provider: "1", recipient: null, channel: "41310", sector: null, year: 2023, value: 4.0, allocation_status: proxy, share_channel: null}
     expect:
       rows:
         - {donor_code: "1", recipient_code: null, channel_code: "901", purpose_code: "11110", year: 2023, value: 1.0}
