@@ -69,6 +69,12 @@ jobs:
         with:
           command: plus deploy finish
 
+      # Replaces every prod deployment setting with the file's.
+      - name: Apply the deployment settings
+        uses: dagster-io/dagster-cloud-action/actions/utils/dagster-cloud-cli@cd1bf6c45d90e41cb4689e6efaf22998bc5bd9a4 # v1.13.31
+        with:
+          command: deployment settings set-from-file deployment_settings.yaml --deployment prod
+
       - name: Summarize the deploy
         uses: dagster-io/dagster-cloud-action/actions/utils/dagster-cloud-cli@cd1bf6c45d90e41cb4689e6efaf22998bc5bd9a4 # v1.13.31
         with:

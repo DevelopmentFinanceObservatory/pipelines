@@ -1,0 +1,8 @@
+# Dagster+ prod deployment settings, applied by the deploy workflow.
+# `set-from-file` replaces every setting, so any left out take Dagster+'s defaults.
+
+# Capture the root logger, so upstream libraries' log messages reach the run log.
+python_logs:
+  managed_python_loggers:
+    - root
+  python_log_level: INFO
