@@ -197,7 +197,7 @@ def test_fetch_bulk_file_refuses_an_older_file_cached_from_another_url(
     )
     oecd_hosts.annotated_after_404 = older_url
 
-    with pytest.raises(oda_reader.BulkDownloadHTTPError, match="404"):
+    with pytest.raises(ValueError, match=f"delivered is {OTHER_VERSION}"):
         fetch_bulk_file(
             UPath(tmp_path / "dac1.parquet"), dataset="dac1", observed_version=VERSION
         )
@@ -217,6 +217,25 @@ def test_fetch_bulk_file_does_not_download_another_release(
         )
 
     assert oecd_hosts.downloads == []
+
+
+def test_fetch_bulk_file_lands_the_release_observed_when_the_version_request_fails(
+    tmp_path: Path, oecd_hosts: OecdHosts
+) -> None:
+    """Test a version request the OECD answers with a server error leaves the decision
+    to the version delivered"""
+    oecd_hosts.publish(
+        DAC1_URL,
+        BulkFile(
+            OBSERVED_FILE, VERSION, probe_status=HTTPStatus.SERVICE_UNAVAILABLE
+        ),
+    )
+
+    fetch_bulk_file(
+        UPath(tmp_path / "dac1.parquet"), dataset="dac1", observed_version=VERSION
+    )
+
+    assert (tmp_path / "dac1.parquet").exists()
 
 
 @pytest.mark.parametrize("delivered_by", ["the OECD", "the mirror"])

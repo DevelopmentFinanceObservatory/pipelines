@@ -34,7 +34,7 @@ unit_tests:
               cast(901 as bigint) as channel_code,
               cast(11110 as bigint) as purpose_code,
               cast(2023 as smallint) as year,
-              cast(10.0 as double) as value,
+              10.0 as value,
               'imputed' as allocation_status,
               cast(901 as bigint) as share_channel_code
           union all

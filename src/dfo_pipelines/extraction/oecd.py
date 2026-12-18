@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from oda_reader import label_release, release, scan
+from oda_reader import BulkFileNotCachedError, label_release, release, scan
 from oda_reader.download.download_tools import get_bulk_file_url_with_version
 from oda_reader.schemas.bulk_columns import DOTSTAT_TABLE_COLUMNS
 from upath import UPath
@@ -121,7 +121,9 @@ def verify_release_available(dataset: BulkDataset, *, observed_version: str) -> 
     names the bytes, and oda_reader checks a mirror copy's SHA-256. oda_reader gives
     the mirror's token only when the OECD refuses to give its own.
 
-    Nothing is downloaded, so the release delivered still has to be checked.
+    Nothing is downloaded, so the release delivered still has to be checked. That
+    check alone decides when no version is available to compare, as when the version
+    request times out.
 
     Args:
         dataset: oda_reader's name for the bulk file.
@@ -129,13 +131,14 @@ def verify_release_available(dataset: BulkDataset, *, observed_version: str) -> 
 
     Raises:
         ValueError: If the version available is not the one observed.
-        BulkFileNotCachedError: If neither the OECD nor the mirror gives a
-            version.
     """
     # An empty cache has no copy whose token could stand in for the one available.
     # refresh also renews the cached annotations that oda_data resolves the URL from.
     with tempfile.TemporaryDirectory() as cache_directory:
-        available = release(dataset, cache_dir=cache_directory, refresh=True)
+        try:
+            available = release(dataset, cache_dir=cache_directory, refresh=True)
+        except BulkFileNotCachedError:
+            return
     if available != observed_version:
         raise ValueError(
             f"The {dataset!r} release available is {available}, but "
@@ -147,6 +150,7 @@ def verify_release_available(dataset: BulkDataset, *, observed_version: str) -> 
 def _write_with_published_names(converted: Path, landing_path: UPath) -> None:
     """Copy a DAC file oda_reader converted, under the column names the OECD publishes
 
+    A column oda_reader does not know keeps the snake_case name it gives it.
     Codes are widened to the 64-bit integers `sources.yml` declares.
     """
     source = pq.ParquetFile(converted)
@@ -174,8 +178,9 @@ def fetch_bulk_file(
 ) -> FetchedRelease:
     """Write the release of an OECD bulk file that was observed to `file_path`
 
-    The file keeps the column names the OECD publishes. A DAC1, DAC2a or DAC2b file
-    leaves out TIME, which repeats Year.
+    The file keeps the column names the OECD publishes, apart from one it adds to a
+    DAC1, DAC2a or DAC2b file that oda_reader does not know, which is in snake_case.
+    Those files leave out TIME, which repeats Year.
 
     Args:
         file_path: Path in the landing directory the bulk file is written to.
@@ -193,7 +198,7 @@ def fetch_bulk_file(
     # A cache of its own holds no file of an older release or URL for oda_reader to
     # fall back on, and no other download writes to it.
     with tempfile.TemporaryDirectory() as cache_directory:
-        table = scan(dataset, cache_dir=cache_directory, refresh=True)
+        table = scan(dataset, cache_dir=cache_directory)
         if table.release != observed_version:
             raise ValueError(
                 f"The {dataset!r} release delivered is {table.release}, but "
