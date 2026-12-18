@@ -308,22 +308,25 @@ def test_fetch_bulk_file_refuses_a_bulk_file_that_moved_after_the_observation(
     tmp_path: Path, url: str, version: str
 ) -> None:
     """Test a bulk file republished, or moved, since its source was observed stops
-    the fetch before it is dated or downloaded"""
+    the fetch before the download, including one republished while it is dated"""
     download = Mock(side_effect=write_download)
-    release_date = Mock(return_value=RELEASE_DATE)
-    fetch = build_fetch(download=download, release_date=release_date)
 
-    with (
-        patch(
-            "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
-            autospec=True,
-            return_value=(url, version),
-        ),
-        pytest.raises(ValueError, match="after it was observed: observe it again"),
-    ):
-        fetch(UPath(tmp_path / "data.parquet"))
+    with patch(
+        "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
+        autospec=True,
+        return_value=(BULK_FILE_URL, VERSION),
+    ) as lookup:
 
-    release_date.assert_not_called()
+        def republish_while_dated(_url: str) -> date:
+            lookup.return_value = (url, version)
+            return RELEASE_DATE
+
+        fetch = build_fetch(
+            download=download, release_date=Mock(side_effect=republish_while_dated)
+        )
+        with pytest.raises(ValueError, match="after it was observed: observe it again"):
+            fetch(UPath(tmp_path / "data.parquet"))
+
     download.assert_not_called()
 
 

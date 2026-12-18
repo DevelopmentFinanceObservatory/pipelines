@@ -177,6 +177,9 @@ def fetch_bulk_file(
         ValueError: If the bulk file's URL or version differs from the observed one
             before the download, or the file delivered is not the observed version.
     """
+    # Read the date before the version check, which then refuses a date that
+    # belongs to a release published since the observation.
+    released = release_date(observed_url)
     # Check before downloading. The cache-bypassing resolve refreshes
     # oda_reader's cached annotation, so the download, which re-resolves the URL
     # without a bypass, sees the version observed.
@@ -186,7 +189,6 @@ def fetch_bulk_file(
             f"Bulk file {label!r} moved from {observed_url} at {observed_version} "
             f"to {url} at {version} after it was observed: observe it again"
         )
-    released = release_date(observed_url)
     # oda_reader writes only to local disk.
     with tempfile.TemporaryDirectory() as working_directory:
         # The raw cache records the version delivered, which the check below reads.

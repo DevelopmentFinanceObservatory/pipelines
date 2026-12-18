@@ -291,15 +291,17 @@ def fetch_imputed_multilateral_sectors(
             observation.metadata["multisystem_version"],
         ),
     }
+    # Read the dates before the version check, which then refuses a date that
+    # belongs to a release published since the observation.
+    release_dates = {
+        "crs": fetch_label_release_date("crs"),
+        "multisystem": fetch_label_release_date("multisystem"),
+    }
     crs, multisystem = resolve_bulk_versions()
     verify_releases_unmoved(
         observed=observed,
         resolved={"crs": crs, "multisystem": multisystem},
     )
-    release_dates = {
-        "crs": fetch_label_release_date("crs"),
-        "multisystem": fetch_label_release_date("multisystem"),
-    }
 
     data = sector_imputations.imputed_multilateral_by_purpose(
         currency=CURRENCY, base_year=None, flow_types=FLOW_TYPES, refresh=True
