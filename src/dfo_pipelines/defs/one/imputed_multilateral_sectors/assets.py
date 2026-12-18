@@ -21,8 +21,9 @@ from dfo_pipelines.defs.dfo.shared.assets import dfo_shared_dc_ingestion
 from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.extraction.oecd import (
     CRS_BULK_LABEL,
-    parse_release_date,
+    fetch_label_release_date,
     resolve_bulk_file,
+    verify_delivered_release,
 )
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
 from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
@@ -56,28 +57,22 @@ def resolve_bulk_versions() -> tuple[tuple[str, str], tuple[str, str]]:
     """Resolve (url, version) for the CRS and Members' Total Use bulk files.
 
     `imputed_multilateral_by_purpose` reads both releases through `oda_data`,
-    which exposes only its own package version, not an upstream one. Both
-    bulk files carry the same OECD `-vYYYYMMDD` republish annotation
-    `oecd_dac_crs_source` already reads for CRS, so this reaches around
-    `oda_data` into the `oda_reader` dependency it is built on to get an
-    honest fingerprint for both.
+    which exposes only its own package version, not an upstream one, so this
+    reads both versions through the `oda_reader` dependency it is built on.
 
     Returns:
         tuple: ((crs_url, crs_version), (multisystem_url, multisystem_version)).
 
     Raises:
-        ValueError: If either lookup returns no version, or returns a token
-            that does not carry a release date (see `parse_release_date`).
+        ValueError: If either lookup returns no version.
     """
     crs_url, crs_version = resolve_bulk_file(
         flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL
     )
-    parse_release_date(crs_version, label="CRS")
 
     multi_url, multi_version = resolve_bulk_file(
         flow_url=MULTI_FLOW_URL, label=MULTISYSTEM_BULK_LABEL
     )
-    parse_release_date(multi_version, label="Members' Total Use")
     return (crs_url, crs_version), (multi_url, multi_version)
 
 
@@ -106,37 +101,17 @@ def verify_releases_unmoved(
             )
 
 
-def verify_release_provenance(
-    *,
-    provenance: Mapping[str, object] | None,
-    observed_before: Mapping[str, tuple[str, str]],
-    observed_after: Mapping[str, tuple[str, str]],
-) -> None:
-    """Refuse a result whose provenance disagrees with the observed releases.
-
-    `imputed_multilateral_by_purpose` resolves its own release token through
-    `oda_reader`'s 7-day HTTP annotation cache, so it can lag the source's
-    bypassing lookup, or read a release published since the observation. This
-    checks the token `result.attrs["provenance"]` reports against the token
-    observed, then checks that same token again against one looked up
-    immediately after the compute: the bulk file's URL stays stable across a
-    republish, so a mid-compute republish would otherwise be invisible to the
-    first check alone.
+def verify_release_provenance(provenance: Mapping[str, object] | None) -> None:
+    """Refuse a result whose provenance does not record a read of both releases.
 
     Args:
         provenance: `result.attrs.get("provenance")` from
             `imputed_multilateral_by_purpose`, read before any further
             transformation of the result frame.
-        observed_before: `{"crs": ..., "multisystem": ...}` (URL, version)
-            pairs the source observed.
-        observed_after: The same pairs, from `resolve_bulk_versions()`
-            called immediately after the compute.
 
     Raises:
-        ValueError: If `provenance` is missing, a source's release is `None`
-            or `"supplied"`, a source's reported `release_id` differs from
-            the token observed, or a source's URL or token moved between the
-            observation and the lookup after the compute.
+        ValueError: If `provenance` is missing, or a source's release is `None`
+            or `"supplied"`.
     """
     if provenance is None:
         raise ValueError(
@@ -144,21 +119,12 @@ def verify_release_provenance(
             "cannot verify which CRS and Members' Total Use releases it read"
         )
     for name, provenance_key in _PROVENANCE_KEYS.items():
-        label = _SOURCE_LABELS[name]
         release = provenance.get(provenance_key)
         if release is None or release == "supplied":
             raise ValueError(
-                f"{label} release provenance is {release!r}, expected a "
+                f"{_SOURCE_LABELS[name]} release provenance is {release!r}, expected a "
                 "release record; cannot verify which release was read"
             )
-        release_id = release.get("release_id") if isinstance(release, Mapping) else None
-        _, before = observed_before[name]
-        if release_id != before:
-            raise ValueError(
-                f"{label} release provenance reports release_id {release_id!r}, "
-                f"but {before!r} was observed: observe it again"
-            )
-    verify_releases_unmoved(observed=observed_before, resolved=observed_after)
 
 
 def _allocation_status_shares(result: pd.DataFrame) -> dict[str, dg.MetadataValue]:
@@ -227,11 +193,6 @@ def build_quality_metadata(
     assert isinstance(negatives, pd.DataFrame)
     assert isinstance(single_purpose, pd.DataFrame)
 
-    crs_release = provenance["crs_release"]
-    multisystem_release = provenance["multisystem_release"]
-    assert isinstance(crs_release, dict)
-    assert isinstance(multisystem_release, dict)
-
     return {
         **_allocation_status_shares(result),
         "unallocated_value_share_by_year": _unallocated_value_share_by_year(result),
@@ -246,10 +207,6 @@ def build_quality_metadata(
             str(provenance["crosswalk_vintage"])
         ),
         "package_version": dg.MetadataValue.text(str(provenance["package_version"])),
-        "crs_release_id": dg.MetadataValue.text(str(crs_release.get("release_id"))),
-        "multisystem_release_id": dg.MetadataValue.text(
-            str(multisystem_release.get("release_id"))
-        ),
     }
 
 
@@ -263,21 +220,37 @@ def one_imputed_multilateral_sectors_source() -> dg.ObserveResult:
     `imputed_multilateral_by_purpose` reads CRS multilateral spending for the
     sector shares and Members' Total Use for the core contributions, so the
     pipeline needs to rerun whenever either source publishes or `oda_data`
-    itself is upgraded.
+    itself is upgraded. The release dates are part of the data version because
+    the OECD can correct a label after it replaces the file, and the landing
+    reads its release dates from the labels.
     """
     (crs_url, crs_version), (multi_url, multi_version) = resolve_bulk_versions()
+    crs_release_date = fetch_label_release_date("crs").isoformat()
+    multi_release_date = fetch_label_release_date("multisystem").isoformat()
     oda_data_version = installed_version("oda-data")
 
     data_version = dg.DataVersion(
-        ";".join([crs_url, crs_version, multi_url, multi_version, oda_data_version])
+        ";".join(
+            [
+                crs_url,
+                crs_version,
+                crs_release_date,
+                multi_url,
+                multi_version,
+                multi_release_date,
+                oda_data_version,
+            ]
+        )
     )
 
     return dg.ObserveResult(
         metadata={
             "crs_url": dg.MetadataValue.text(crs_url),
             "crs_version": dg.MetadataValue.text(crs_version),
+            "crs_release_date": dg.MetadataValue.text(crs_release_date),
             "multisystem_url": dg.MetadataValue.text(multi_url),
             "multisystem_version": dg.MetadataValue.text(multi_version),
+            "multisystem_release_date": dg.MetadataValue.text(multi_release_date),
             "oda_data_version": dg.MetadataValue.text(oda_data_version),
         },
         data_version=data_version,
@@ -299,11 +272,10 @@ def fetch_imputed_multilateral_sectors(
     could not be allocated at all (`unallocated`, with `recipient_code` and
     `purpose_code` null).
 
-    The CRS and Members' Total Use releases the compute reads are verified
-    against the releases the observation saw and those looked up before and
-    after the compute; a disagreement, a bulk file that moved since the
-    observation, or an `oda-data` other than the observed one refuses the run
-    rather than writing a result that may not match what was observed.
+    A bulk file that moved since the observation, or an `oda-data` other than
+    the observed one, refuses the run before the compute. CRS and Members'
+    Total Use files delivered to the compute that are not the releases observed
+    refuse it before anything is written.
     """
     oda_data_version = installed_version("oda-data")
     if oda_data_version != observation.metadata["oda_data_version"]:
@@ -319,31 +291,26 @@ def fetch_imputed_multilateral_sectors(
             observation.metadata["multisystem_version"],
         ),
     }
-    crs_before, multi_before = resolve_bulk_versions()
+    # Read the dates before the version check, which then refuses a date that
+    # belongs to a release published since the observation.
+    release_dates = {
+        "crs": fetch_label_release_date("crs"),
+        "multisystem": fetch_label_release_date("multisystem"),
+    }
+    crs, multisystem = resolve_bulk_versions()
     verify_releases_unmoved(
         observed=observed,
-        resolved={"crs": crs_before, "multisystem": multi_before},
+        resolved={"crs": crs, "multisystem": multisystem},
     )
 
     data = sector_imputations.imputed_multilateral_by_purpose(
         currency=CURRENCY, base_year=None, flow_types=FLOW_TYPES, refresh=True
     )
     provenance = data.attrs.get("provenance")
-
-    crs_after, multi_after = resolve_bulk_versions()
-    observed_after = {"crs": crs_after, "multisystem": multi_after}
-
-    verify_release_provenance(
-        provenance=provenance,
-        observed_before=observed,
-        observed_after=observed_after,
-    )
-    release_dates = {
-        "crs": parse_release_date(observation.metadata["crs_version"], label="CRS"),
-        "multisystem": parse_release_date(
-            observation.metadata["multisystem_version"], label="Members' Total Use"
-        ),
-    }
+    verify_release_provenance(provenance)
+    # After the compute, since oda_data points oda_reader's cache at its own root.
+    for dataset, (_, observed_version) in observed.items():
+        verify_delivered_release(dataset, observed_version=observed_version)
 
     currencies = set(data[ODASchema.CURRENCY].unique())
     prices = set(data[ODASchema.PRICES].unique())

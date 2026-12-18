@@ -21,6 +21,7 @@ from tests.helpers import exported_directory, warehouse_with_tables
 # Stand-in for the resolved bulk-download URL: never fetched, the lookup is mocked.
 DAC1_TEST_URL = "https://webfs-dcd.oecd.org/data/dac1/DAC1.parquet"
 
+VERSION = "0x8DEDC2882EAC20B"
 SOURCE_RELEASE_DATE = date(2026, 7, 7)
 
 
@@ -32,7 +33,7 @@ def test_dac1_source_observes_the_dac1_bulk_file() -> None:
     with patch(
         "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
         autospec=True,
-        return_value=(DAC1_TEST_URL, "v20260801"),
+        return_value=(DAC1_TEST_URL, VERSION),
     ) as lookup:
         result = observe()
 
@@ -42,15 +43,15 @@ def test_dac1_source_observes_the_dac1_bulk_file() -> None:
         bypass_annotation_cache=True,
     )
     assert isinstance(result, dg.ObserveResult)
-    assert result.data_version == dg.DataVersion(f"{DAC1_TEST_URL};v20260801")
+    assert result.data_version == dg.DataVersion(f"{DAC1_TEST_URL};{VERSION}")
     assert result.metadata == {
         "dagster/uri": dg.TextMetadataValue(DAC1_TEST_URL),
-        "version": dg.TextMetadataValue("v20260801"),
+        "version": dg.TextMetadataValue(VERSION),
     }
 
 
 OBSERVATION = Observation(
-    data_version="v1", metadata={"dagster/uri": DAC1_TEST_URL, "version": "v20260801"}
+    data_version="v1", metadata={"dagster/uri": DAC1_TEST_URL, "version": VERSION}
 )
 
 
@@ -68,16 +69,15 @@ def test_fetch_dac1_dates_the_release_from_the_url(tmp_path: Path) -> None:
     ):
         fetch_dac1(UPath(tmp_path), OBSERVATION)
         arguments = dict(fetch.call_args.kwargs)
-        assert arguments.pop("release_date")(DAC1_TEST_URL, "v20260801") == (
-            SOURCE_RELEASE_DATE
-        )
+        assert arguments.pop("release_date")(DAC1_TEST_URL) == SOURCE_RELEASE_DATE
 
     dating.assert_called_once_with(DAC1_TEST_URL)
     assert arguments == {
+        "dataset": "dac1",
         "flow_url": DAC1_FLOW_URL,
         "label": DAC1_BULK_LABEL,
         "observed_url": DAC1_TEST_URL,
-        "observed_version": "v20260801",
+        "observed_version": VERSION,
         "download": bulk_download_dac1,
         "downloaded_name": "table1_data.parquet",
     }

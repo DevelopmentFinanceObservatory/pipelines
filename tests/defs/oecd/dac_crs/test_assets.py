@@ -4,7 +4,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dagster as dg
-import pytest
 from oda_reader import bulk_download_crs
 from oda_reader.download.download_tools import CRS_FLOW_URL
 from upath import UPath
@@ -22,58 +21,72 @@ from tests.helpers import exported_directory, warehouse_with_tables
 # Stand-in for the resolved bulk-download URL: never fetched, the lookup is mocked.
 CRS_TEST_URL = "https://webfs-dcd.oecd.org/data/dac_crs/CRS.parquet"
 
-SOURCE_VERSION = "v20260801"
+SOURCE_VERSION = "0x8DF2533665E7CB7"
 SOURCE_RELEASE_DATE = date(2026, 8, 1)
 
 
 def test_dac_crs_source_observes_the_crs_bulk_file() -> None:
-    """Test the source looks up the full CRS parquet in its dataflow and records its URL and version"""
+    """Test the source looks up the full CRS parquet in its dataflow and records its
+    URL, version and release date"""
     observe = oecd_dac_crs_source.observe_fn
     assert observe is not None
 
-    with patch(
-        "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
-        autospec=True,
-        return_value=(CRS_TEST_URL, "v20260801"),
-    ) as lookup:
+    with (
+        patch(
+            "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
+            autospec=True,
+            return_value=(CRS_TEST_URL, SOURCE_VERSION),
+        ) as lookup,
+        patch(
+            "dfo_pipelines.extraction.oecd.label_release",
+            autospec=True,
+            return_value="v20260801",
+        ),
+    ):
         result = observe()
 
     lookup.assert_called_once_with(
         flow_url=CRS_FLOW_URL, label="CRS-Parquet", bypass_annotation_cache=True
     )
     assert isinstance(result, dg.ObserveResult)
-    assert result.data_version == dg.DataVersion(f"{CRS_TEST_URL};v20260801")
+    assert result.data_version == dg.DataVersion(
+        f"{CRS_TEST_URL};{SOURCE_VERSION};2026-08-01"
+    )
     assert result.metadata == {
         "dagster/uri": dg.TextMetadataValue(CRS_TEST_URL),
-        "version": dg.TextMetadataValue("v20260801"),
+        "version": dg.TextMetadataValue(SOURCE_VERSION),
+        "release_date": dg.TextMetadataValue("2026-08-01"),
     }
 
 
-@pytest.mark.parametrize(
-    "version",
-    [SOURCE_VERSION, f"{SOURCE_VERSION}-2"],
-    ids=["first release of the day", "same-day republish"],
-)
-def test_fetch_dac_crs_dates_the_release_from_the_version(
-    tmp_path: Path, version: str
-) -> None:
+def test_fetch_dac_crs_dates_the_release_from_the_label(tmp_path: Path) -> None:
     """Test the landing asset fetches the CRS bulk file its source observed and dates
-    the release from its version token"""
+    the release from its annotation label"""
     observation = Observation(
-        data_version="v1", metadata={"dagster/uri": CRS_TEST_URL, "version": version}
+        data_version="v1",
+        metadata={"dagster/uri": CRS_TEST_URL, "version": SOURCE_VERSION},
     )
-    with patch(
-        "dfo_pipelines.defs.oecd.dac_crs.assets.fetch_bulk_file", autospec=True
-    ) as fetch:
+    with (
+        patch(
+            "dfo_pipelines.defs.oecd.dac_crs.assets.fetch_bulk_file", autospec=True
+        ) as fetch,
+        patch(
+            "dfo_pipelines.extraction.oecd.label_release",
+            autospec=True,
+            return_value="v20260801",
+        ) as label_release,
+    ):
         fetch_dac_crs(UPath(tmp_path), observation)
+        arguments = dict(fetch.call_args.kwargs)
+        assert arguments.pop("release_date")(CRS_TEST_URL) == SOURCE_RELEASE_DATE
 
-    arguments = dict(fetch.call_args.kwargs)
-    assert arguments.pop("release_date")(CRS_TEST_URL, version) == SOURCE_RELEASE_DATE
+    label_release.assert_called_once_with("crs", refresh=True)
     assert arguments == {
+        "dataset": "crs",
         "flow_url": CRS_FLOW_URL,
         "label": CRS_BULK_LABEL,
         "observed_url": CRS_TEST_URL,
-        "observed_version": version,
+        "observed_version": SOURCE_VERSION,
         "download": bulk_download_crs,
         "downloaded_name": "CRS.parquet",
     }
