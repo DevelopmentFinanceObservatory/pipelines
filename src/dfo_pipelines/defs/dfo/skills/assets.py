@@ -547,6 +547,7 @@ def fetch_skills(directory: UPath, observation: Observation) -> FetchedRelease:
 
 
 dfo_skills_landing = build_landing_asset(
+    name="dfo_skills",
     group="dfo_skills",
     source=dfo_skills_source,
     dataset="skills",
