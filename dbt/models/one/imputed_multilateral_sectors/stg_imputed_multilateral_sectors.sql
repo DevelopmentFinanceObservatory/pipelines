@@ -2,7 +2,7 @@
 -- code 15230) carries a null recipient_code, since a fixed purpose code carries no
 -- recipient of its own; map it to DAC recipient code 9998, "Bilateral,
 -- unallocated/unspecified" (dcid:DACBilateralUnallocated), the code the CRS uses
--- for spending no single recipient can be named for. oda-data marks it as a
+-- for spending no single recipient can be named for. It is a
 -- `proxy` row with a null share_channel_code; a parent_fund proxy row carries
 -- the proxy channel there. An unallocated row carries both a null recipient_code
 -- and a null purpose_code (no share could be found for its channel and year at

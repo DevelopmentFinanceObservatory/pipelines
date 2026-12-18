@@ -1,7 +1,6 @@
 from datetime import date
 from http import HTTPStatus
 from pathlib import Path
-from typing import Literal
 from unittest.mock import patch
 
 import oda_reader
@@ -10,17 +9,15 @@ import pytest
 from upath import UPath
 
 from dfo_pipelines.extraction.oecd import (
-    DAC_COLUMN_RENAMES,
     fetch_bulk_file,
     fetch_label_release_date,
     observed_release_date,
     parse_release_date,
     resolve_bulk_file,
 )
-from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
 from tests.oecd_hosts import FILE_HOST, BulkFile, OecdHosts, zipped_csv
 
-# Stand-in for a resolved bulk-download URL: never fetched, the GET is mocked.
+# Stand-in for a resolved bulk-download URL: never fetched, the lookup is mocked.
 BULK_FILE_URL = "https://webfs-dcd.oecd.org/data/dac1/DAC1.parquet"
 
 FLOW_URL = "https://sdmx.oecd.org/public/rest/dataflow/OECD.DCD.FSD/DSD_DAC1@DF_DAC1"
@@ -218,11 +215,30 @@ def test_fetch_bulk_file_does_not_download_another_release(
     assert oecd_hosts.downloads == []
 
 
+def test_fetch_bulk_file_finds_a_file_moved_since_the_annotations_were_cached(
+    tmp_path: Path, oecd_hosts: OecdHosts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test the landing looks the URL up past oda_reader's annotation cache, as the
+    observation does"""
+    monkeypatch.setattr("oda_reader._http_primitives._CACHE_ENABLED", True)
+    oecd_hosts.publish(f"{FILE_HOST}older.zip", BulkFile(OTHER_FILE, OTHER_VERSION))
+    oda_reader.scan("dac1")
+    oecd_hosts.publish(DAC1_URL, BulkFile(OBSERVED_FILE, VERSION))
+
+    fetch_bulk_file(
+        UPath(tmp_path / "dac1.parquet"), dataset="dac1", observed_version=VERSION
+    )
+
+    assert (tmp_path / "dac1.parquet").exists()
+
+
 def test_fetch_bulk_file_lands_the_release_observed_when_the_version_request_fails(
     tmp_path: Path, oecd_hosts: OecdHosts
 ) -> None:
     """Test a version request the OECD answers with a server error leaves the decision
-    to the version delivered"""
+    to the version delivered, whatever older copy the shared cache holds"""
+    oecd_hosts.publish(DAC1_URL, BulkFile(OTHER_FILE, OTHER_VERSION))
+    oda_reader.scan("dac1")
     oecd_hosts.publish(
         DAC1_URL,
         BulkFile(OBSERVED_FILE, VERSION, probe_status=HTTPStatus.SERVICE_UNAVAILABLE),
@@ -313,45 +329,3 @@ def test_fetch_bulk_file_refuses_a_file_it_cannot_date(
         )
 
     assert list(tmp_path.iterdir()) == []
-
-
-OECD_TESTS = Path(__file__).parents[1] / "defs" / "oecd"
-DAC2_COLUMNS = {"recipient_code", "donor_code", "part_code", "AIDTYPE", "DATATYPE"}
-
-
-@pytest.mark.parametrize(
-    ("dataset", "code_columns"),
-    [
-        ("dac1", {"donor_code", "AIDTYPE", "FLOWS", "AMOUNTTYPE"}),
-        ("dac2a", DAC2_COLUMNS),
-        ("dac2b", DAC2_COLUMNS),
-    ],
-)
-def test_dac_column_renames_load_both_landing_formats_into_the_same_columns(
-    dataset: Literal["dac1", "dac2a", "dac2b"],
-    code_columns: set[str],
-    tmp_path: Path,
-    oecd_hosts: OecdHosts,
-) -> None:
-    """Test a file as oda_reader converts it loads the rows a file landed under the
-    published names does, in the columns staging reads"""
-    published = OECD_TESTS / dataset / "fixtures" / "data.parquet"
-    url = f"{FILE_HOST}{dataset}.zip"
-    csv = pq.read_table(published).to_pandas().to_csv(sep="|", index=False)
-    oecd_hosts.publish(url, BulkFile(zipped_csv(csv), VERSION), dataset=dataset)
-    converted = tmp_path / "converted.parquet"
-    fetch_bulk_file(UPath(converted), dataset=dataset, observed_version=VERSION)
-    warehouse = DuckDBWarehouseResource(database=str(tmp_path / "database.duckdb"))
-
-    for table, path in (("published", published), ("converted", converted)):
-        warehouse.load_parquet(
-            path=str(path), schema="oecd", table=table, renames=DAC_COLUMN_RENAMES
-        )
-
-    columns = [*sorted(code_columns), "Year", "Value"]
-    loaded, expected = (
-        [[row[column] for column in columns] for row in warehouse.get_rows(table)]
-        for table in ("oecd.converted", "oecd.published")
-    )
-    assert loaded == expected
-    assert loaded

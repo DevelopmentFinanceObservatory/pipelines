@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import dagster as dg
 import pandas as pd
+import pyarrow as pa
 import pytest
 from filelock import FileLock
 from oda_data import Context, ReleaseMismatchError
@@ -25,12 +26,16 @@ from dfo_pipelines.defs.one.imputed_multilateral_sectors.assets import (
     one_imputed_multilateral_sectors_source,
     resolve_bulk_versions,
 )
-from dfo_pipelines.extraction.metadata import write_extraction_metadata
 from dfo_pipelines.extraction.oecd import CRS_BULK_LABEL
 from dfo_pipelines.orchestration.landing import Observation
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
 from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
-from tests.helpers import DOWNLOADED_AT, exported_directory, warehouse_with_tables
+from tests.helpers import (
+    exported_directory,
+    load_raw_tables,
+    warehouse_with_tables,
+    write_landing_directory,
+)
 
 ASSETS_MODULE = "dfo_pipelines.defs.one.imputed_multilateral_sectors.assets"
 OECD_MODULE = "dfo_pipelines.extraction.oecd"
@@ -583,8 +588,6 @@ def test_fetch_imputed_multilateral_sectors_writes_the_rows_oda_data_computes(
 
 def test_raw_table_renames_the_code_columns_of_oda_data(tmp_path: Path) -> None:
     """Test the raw table names oda_data's code columns as staging reads them"""
-    landing = tmp_path / "landing"
-    landing.mkdir()
     row = {
         "provider": "4",
         "recipient": "645",
@@ -594,22 +597,17 @@ def test_raw_table_renames_the_code_columns_of_oda_data(tmp_path: Path) -> None:
         "year": 2022,
         "value": 3.0,
     }
-    pd.DataFrame([row]).to_parquet(landing / "imputed_multilateral_sectors.parquet")
-    write_extraction_metadata(
-        UPath(landing),
-        downloaded_at=DOWNLOADED_AT,
-        run_id="example-run",
+    directory = write_landing_directory(
+        tmp_path / "landing",
+        tables={"imputed_multilateral_sectors": pa.Table.from_pylist([row])},
         release_dates={"crs": date(2026, 8, 1), "multisystem": date(2026, 7, 15)},
     )
     warehouse = DuckDBWarehouseResource(database=str(tmp_path / "database.duckdb"))
 
-    @dg.asset(key="one_imputed_multilateral_sectors_landing")
-    def landed() -> str:
-        return str(landing)
-
-    dg.materialize(
-        [landed, one_imputed_multilateral_sectors_raw_tables],
-        resources={"warehouse": warehouse},
+    load_raw_tables(
+        one_imputed_multilateral_sectors_raw_tables,
+        warehouse=warehouse,
+        directory=directory,
     )
 
     assert warehouse.get_rows(

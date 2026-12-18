@@ -7,8 +7,8 @@ sources:
       - name: raw_dac2a
         description: >
           The DAC2a bulk file, one row per recipient, donor, part, aid type,
-          amount type and year, loaded by oecd_dac2a_raw_table with the
-          recipient, donor and part columns renamed.
+          amount type and year, loaded by oecd_dac2a_raw_table, which
+          renames the columns staging reads to the names below.
         config:
           meta:
             dagster:

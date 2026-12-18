@@ -7,9 +7,9 @@ sources:
       - name: raw_imputed_multilateral_sectors
         description: >
           Imputed multilateral spending by purpose, one row per provider, recipient,
-          channel, sector and year, loaded verbatim. Currency and prices are
-          validated by the asset that writes this table, because the source
-          publishes USD at current prices only.
+          channel, sector and year, loaded with the code columns renamed to the
+          names below. The landing asset validates currency and prices, because
+          the source publishes USD at current prices only.
         config:
           meta:
             dagster:
@@ -63,7 +63,7 @@ sources:
               unallocated (no share could be found; the value is published against
               DAC recipient 9998 and CRS purpose 998 by stg_imputed_multilateral_sectors,
               and its share of that channel-year's core contribution is reported
-              as a coverage figure in the raw table asset's materialization
+              as a coverage figure in the landing asset's materialization
               metadata).
             data_tests:
               - not_null

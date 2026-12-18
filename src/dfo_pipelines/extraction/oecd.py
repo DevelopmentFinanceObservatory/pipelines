@@ -11,12 +11,10 @@ from upath import UPath
 
 from dfo_pipelines.extraction.metadata import FetchedRelease
 
-type BulkDataset = Literal["crs", "dac1", "dac2a", "dac2b", "multisystem"]
-
 CRS_BULK_LABEL = "CRS-Parquet"
 
-# The raw tables' name for each DAC1, DAC2a or DAC2b column a landing file names
-# otherwise.
+# The raw tables' names for the DAC1, DAC2a and DAC2b columns staging reads, and for
+# the donor, recipient and part names.
 DAC_COLUMN_RENAMES = {
     # Files as oda_reader converts them
     "aidtype_code": "AIDTYPE",
@@ -110,7 +108,24 @@ def observed_release_date(metadata: Mapping[str, Any], *, key: str) -> date:
     return date.fromisoformat(metadata[key])
 
 
-def verify_release_available(dataset: BulkDataset, *, observed_version: str) -> None:
+def _refuse_another_release(
+    dataset: str, version: str, *, observed_version: str, stage: str
+) -> None:
+    """Raise when `version`, the one available or delivered as `stage` says, is not the
+    one observed"""
+    if version != observed_version:
+        raise ValueError(
+            f"The {dataset!r} release {stage} is {version}, but {observed_version} was "
+            "observed. Observe the source again if the OECD has republished it, or "
+            "rerun the landing later if the mirror lags"
+        )
+
+
+def verify_release_available(
+    dataset: Literal["crs", "dac1", "dac2a", "dac2b", "multisystem"],
+    *,
+    observed_version: str,
+) -> None:
     """Refuse when the release a download would deliver is not the one observed
 
     An observation records only a token the OECD itself announces, because the mirror
@@ -137,12 +152,9 @@ def verify_release_available(dataset: BulkDataset, *, observed_version: str) -> 
             available = release(dataset, cache_dir=cache_directory, refresh=True)
         except BulkFileNotCachedError:
             return
-    if available != observed_version:
-        raise ValueError(
-            f"The {dataset!r} release available is {available}, but "
-            f"{observed_version} was observed. Observe the source again if the OECD has "
-            "republished it, or rerun the landing later if the mirror lags"
-        )
+    _refuse_another_release(
+        dataset, available, observed_version=observed_version, stage="available"
+    )
 
 
 def fetch_bulk_file(
@@ -175,12 +187,9 @@ def fetch_bulk_file(
     # fall back on, and no other download writes to it.
     with tempfile.TemporaryDirectory() as cache_directory:
         table = scan(dataset, cache_dir=cache_directory)
-        if table.release != observed_version:
-            raise ValueError(
-                f"The {dataset!r} release delivered is {table.release}, but "
-                f"{observed_version} was observed. Observe the source again if the OECD has "
-                "republished it, or rerun the landing later if the mirror lags"
-            )
+        _refuse_another_release(
+            dataset, table.release, observed_version=observed_version, stage="delivered"
+        )
         released = release_date or table.published
         if released is None:
             raise ValueError(
