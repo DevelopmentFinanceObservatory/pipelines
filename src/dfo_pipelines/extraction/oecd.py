@@ -3,6 +3,7 @@ import shutil
 import tempfile
 from collections.abc import Mapping
 from datetime import date
+from importlib.metadata import version as installed_version
 from typing import Any, Literal
 
 from oda_reader import BulkFileNotCachedError, label_release, release, scan
@@ -168,7 +169,7 @@ def fetch_bulk_file(
 
     The file is written as oda_reader delivers it: the CRS as published, and DAC1,
     DAC2a and DAC2b as the parquet file oda_reader converts the published CSV to, under
-    its column names.
+    its column names. The metadata records the oda_reader version that delivered it.
 
     Args:
         file_path: Path in the landing directory the bulk file is written to.
@@ -199,5 +200,9 @@ def fetch_bulk_file(
         with table.path.open("rb") as delivered, file_path.open("wb") as landed:
             shutil.copyfileobj(delivered, landed)
     return FetchedRelease(
-        release_dates={"source": released}, metadata={"version": observed_version}
+        release_dates={"source": released},
+        metadata={
+            "version": observed_version,
+            "package_version": installed_version("oda-reader"),
+        },
     )

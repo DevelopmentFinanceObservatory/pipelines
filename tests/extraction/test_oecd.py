@@ -1,11 +1,12 @@
-from datetime import date
-from http import HTTPStatus
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from importlib.metadata import version as installed_version
 from pathlib import Path
 from unittest.mock import patch
 
-import oda_reader
-import pyarrow.parquet as pq
 import pytest
+from oda_reader import BulkFileNotCachedError, ScannedTable
 from upath import UPath
 
 from dfo_pipelines.extraction.oecd import (
@@ -15,7 +16,6 @@ from dfo_pipelines.extraction.oecd import (
     parse_release_date,
     resolve_bulk_file,
 )
-from tests.oecd_hosts import FILE_HOST, BulkFile, OecdHosts, zipped_csv
 
 # Stand-in for a resolved bulk-download URL: never fetched, the lookup is mocked.
 BULK_FILE_URL = "https://webfs-dcd.oecd.org/data/dac1/DAC1.parquet"
@@ -121,109 +121,105 @@ def test_resolve_bulk_file_raises_without_a_version() -> None:
 
 VERSION = "0x8DF2533665E7CB7"
 OTHER_VERSION = "0x8DEDC2882EAC20B"
-
-DAC1_URL = f"{FILE_HOST}DAC1.zip"
-DAC1_HEADER = (
-    "DONOR|Donor|PART|Part|AIDTYPE|Aid type|FLOWS|Fund flows|AMOUNTTYPE|Amount type"
-    "|TIME|Year|Value|Flags\n"
-)
+BULK_FILE = b"the bytes oda_reader delivers"
 
 
-def _dac1_file(value: float) -> bytes:
-    """A DAC1 bulk file of one row"""
-    return zipped_csv(
-        f"{DAC1_HEADER}4|France|1|Part I|1010|ODA|1140|Net|A|Current|2024|2024|{value}|\n"
-    )
+@dataclass
+class _Reader:
+    """What oda_reader's release and scan give, for a test to change"""
+
+    available: str | None = VERSION
+    delivered: str = VERSION
+    published: date | None = date(2026, 7, 7)
+    scanned: bool = False
 
 
-OBSERVED_FILE = _dac1_file(1.5)
-OTHER_FILE = _dac1_file(9.5)
+@pytest.fixture
+def reader() -> Iterator[_Reader]:
+    """oda_reader with the release observed available and delivered, refusing a call
+    that could answer from an older file or lookup it has cached"""
+    reader = _Reader()
 
+    def release(dataset: str, *, cache_dir: str, refresh: bool) -> str:
+        assert refresh
+        assert not any(Path(cache_dir).iterdir())
+        if reader.available is None:
+            raise BulkFileNotCachedError(dataset=dataset, url=None)
+        return reader.available
 
-def test_fetch_bulk_file_lands_a_dac_file_as_oda_reader_converts_it(
-    landing_directory: UPath, oecd_hosts: OecdHosts
-) -> None:
-    """Test a DAC file is landed under oda_reader's column names, is dated by its
-    Last-Modified date, and leaves nothing in oda_reader's shared cache"""
-    oecd_hosts.publish(DAC1_URL, BulkFile(OBSERVED_FILE, VERSION))
-    file_path = landing_directory / "dac1.parquet"
-
-    release_dates, metadata = fetch_bulk_file(
-        file_path, dataset="dac1", observed_version=VERSION
-    )
-
-    with file_path.open("rb") as handle:
-        landed = pq.read_table(handle)
-    assert landed.to_pylist() == [
-        {
-            "donor_code": 4,
-            "donor_name": "France",
-            "part_code": 1,
-            "part_name": "Part I",
-            "aidtype_code": 1010,
-            "aid_type": "ODA",
-            "flows_code": 1140,
-            "fund_flows": "Net",
-            "amounttype_code": "A",
-            "amount_type": "Current",
-            "year": 2024,
-            "value": 1.5,
-            "flags": None,
-        }
-    ]
-    assert release_dates == {"source": date(2026, 7, 7)}
-    assert metadata == {"version": VERSION}
-    assert oda_reader.cache_info() == []
-
-
-def test_fetch_bulk_file_refuses_an_older_file_cached_from_another_url(
-    tmp_path: Path, oecd_hosts: OecdHosts
-) -> None:
-    """Test a 404 on the URL observed lands nothing, though the shared cache holds an
-    older file at the URL the annotations then list, and the release observed at a
-    third"""
-    older_url, earlier_url = f"{FILE_HOST}older.zip", f"{FILE_HOST}earlier.zip"
-    oecd_hosts.publish(older_url, BulkFile(OTHER_FILE, OTHER_VERSION))
-    oda_reader.scan("dac1")
-    oecd_hosts.publish(earlier_url, BulkFile(OBSERVED_FILE, VERSION))
-    oda_reader.scan("dac1")
-    oecd_hosts.publish(
-        DAC1_URL,
-        BulkFile(OBSERVED_FILE, VERSION, download_status=HTTPStatus.NOT_FOUND),
-    )
-    oecd_hosts.annotated_after_404 = older_url
-
-    with pytest.raises(ValueError, match=f"delivered is {OTHER_VERSION}"):
-        fetch_bulk_file(
-            UPath(tmp_path / "dac1.parquet"), dataset="dac1", observed_version=VERSION
+    def scan(dataset: str, *, cache_dir: str) -> ScannedTable:
+        assert not any(Path(cache_dir).iterdir())
+        reader.scanned = True
+        path = Path(cache_dir) / f"{dataset}.parquet"
+        path.write_bytes(BULK_FILE)
+        return ScannedTable(
+            path=path,
+            release=reader.delivered,
+            label_release=None,
+            downloaded=datetime(2026, 12, 18, tzinfo=UTC),
+            columns=(),
+            published=reader.published,
         )
 
-    assert list(tmp_path.iterdir()) == []
+    with (
+        patch("dfo_pipelines.extraction.oecd.release", autospec=True) as release_mock,
+        patch("dfo_pipelines.extraction.oecd.scan", autospec=True) as scan_mock,
+    ):
+        release_mock.side_effect = release
+        scan_mock.side_effect = scan
+        yield reader
+
+
+def test_fetch_bulk_file_lands_the_file_delivered(
+    landing_directory: UPath, reader: _Reader
+) -> None:
+    """Test the file lands byte for byte, dated by its publication, with its version
+    and oda_reader's"""
+    file_path = landing_directory / "dac1.parquet"
+
+    fetched = fetch_bulk_file(file_path, dataset="dac1", observed_version=VERSION)
+
+    assert file_path.read_bytes() == BULK_FILE
+    assert fetched.release_dates == {"source": date(2026, 7, 7)}
+    assert fetched.metadata == {
+        "version": VERSION,
+        "package_version": installed_version("oda-reader"),
+    }
+
+
+def test_fetch_bulk_file_records_the_release_date_given(
+    tmp_path: Path, reader: _Reader
+) -> None:
+    """Test the date observed is recorded over the one delivered with the file"""
+    fetched = fetch_bulk_file(
+        UPath(tmp_path / "crs.parquet"),
+        dataset="crs",
+        observed_version=VERSION,
+        release_date=date(2026, 8, 1),
+    )
+
+    assert fetched.release_dates == {"source": date(2026, 8, 1)}
 
 
 def test_fetch_bulk_file_does_not_download_another_release(
-    tmp_path: Path, oecd_hosts: OecdHosts
+    tmp_path: Path, reader: _Reader
 ) -> None:
     """Test a file republished since the observation is refused before the download"""
-    oecd_hosts.publish(DAC1_URL, BulkFile(OTHER_FILE, OTHER_VERSION))
+    reader.available = OTHER_VERSION
 
     with pytest.raises(ValueError, match=f"available is {OTHER_VERSION}"):
         fetch_bulk_file(
             UPath(tmp_path / "dac1.parquet"), dataset="dac1", observed_version=VERSION
         )
 
-    assert oecd_hosts.downloads == []
+    assert not reader.scanned
 
 
-def test_fetch_bulk_file_finds_a_file_moved_since_the_annotations_were_cached(
-    tmp_path: Path, oecd_hosts: OecdHosts, monkeypatch: pytest.MonkeyPatch
+def test_fetch_bulk_file_downloads_when_no_version_is_available(
+    tmp_path: Path, reader: _Reader
 ) -> None:
-    """Test the landing looks the URL up past oda_reader's annotation cache, as the
-    observation does"""
-    monkeypatch.setattr("oda_reader._http_primitives._CACHE_ENABLED", True)
-    oecd_hosts.publish(f"{FILE_HOST}older.zip", BulkFile(OTHER_FILE, OTHER_VERSION))
-    oda_reader.scan("dac1")
-    oecd_hosts.publish(DAC1_URL, BulkFile(OBSERVED_FILE, VERSION))
+    """Test a version request that fails leaves the decision to the version delivered"""
+    reader.available = None
 
     fetch_bulk_file(
         UPath(tmp_path / "dac1.parquet"), dataset="dac1", observed_version=VERSION
@@ -232,84 +228,16 @@ def test_fetch_bulk_file_finds_a_file_moved_since_the_annotations_were_cached(
     assert (tmp_path / "dac1.parquet").exists()
 
 
-def test_fetch_bulk_file_lands_the_release_observed_when_the_version_request_fails(
-    tmp_path: Path, oecd_hosts: OecdHosts
-) -> None:
-    """Test a version request the OECD answers with a server error leaves the decision
-    to the version delivered, whatever older copy the shared cache holds"""
-    oecd_hosts.publish(DAC1_URL, BulkFile(OTHER_FILE, OTHER_VERSION))
-    oda_reader.scan("dac1")
-    oecd_hosts.publish(
-        DAC1_URL,
-        BulkFile(OBSERVED_FILE, VERSION, probe_status=HTTPStatus.SERVICE_UNAVAILABLE),
-    )
-
-    fetch_bulk_file(
-        UPath(tmp_path / "dac1.parquet"), dataset="dac1", observed_version=VERSION
-    )
-
-    assert (tmp_path / "dac1.parquet").exists()
-
-
-@pytest.mark.parametrize("delivered_by", ["the OECD", "the mirror"])
+@pytest.mark.parametrize("available", [VERSION, None])
 def test_fetch_bulk_file_refuses_another_release_delivered(
-    tmp_path: Path, oecd_hosts: OecdHosts, delivered_by: str
+    tmp_path: Path, reader: _Reader, available: str | None
 ) -> None:
-    """Test another release delivered after the OECD announced the one observed lands
-    nothing, whether republished in between or an older copy of the mirror's"""
-    file = BulkFile(OTHER_FILE, VERSION, delivered=OTHER_VERSION)
-    if delivered_by == "the mirror":
-        file.download_status = HTTPStatus.FORBIDDEN
-        oecd_hosts.mirrored[DAC1_URL] = BulkFile(OTHER_FILE, OTHER_VERSION)
-    oecd_hosts.publish(DAC1_URL, file)
+    """Test another release delivered lands nothing, whether the one observed was
+    available before the download or no version was"""
+    reader.available = available
+    reader.delivered = OTHER_VERSION
 
     with pytest.raises(ValueError, match=f"delivered is {OTHER_VERSION}"):
-        fetch_bulk_file(
-            UPath(tmp_path / "dac1.parquet"), dataset="dac1", observed_version=VERSION
-        )
-
-    assert list(tmp_path.iterdir()) == []
-
-
-def _refuse_requests(hosts: OecdHosts) -> None:
-    """Publish the DAC1 file where the OECD refuses its probe and its download"""
-    hosts.publish(
-        DAC1_URL,
-        BulkFile(
-            OBSERVED_FILE,
-            VERSION,
-            probe_status=HTTPStatus.FORBIDDEN,
-            download_status=HTTPStatus.FORBIDDEN,
-        ),
-    )
-
-
-def test_fetch_bulk_file_lands_the_mirror_copy_of_the_release_observed(
-    tmp_path: Path, oecd_hosts: OecdHosts
-) -> None:
-    """Test the mirror's copy is landed when the OECD refuses its requests and the
-    copy is the release observed"""
-    _refuse_requests(oecd_hosts)
-    oecd_hosts.mirrored[DAC1_URL] = BulkFile(OBSERVED_FILE, VERSION)
-    file_path = tmp_path / "dac1.parquet"
-
-    release_dates, _ = fetch_bulk_file(
-        UPath(file_path), dataset="dac1", observed_version=VERSION
-    )
-
-    assert pq.read_table(file_path).column("value").to_pylist() == [1.5]
-    assert release_dates == {"source": date(2026, 7, 7)}
-
-
-def test_fetch_bulk_file_refuses_the_mirror_copy_of_another_release(
-    tmp_path: Path, oecd_hosts: OecdHosts
-) -> None:
-    """Test the mirror's copy of another release is refused when the OECD refuses its
-    requests"""
-    _refuse_requests(oecd_hosts)
-    oecd_hosts.mirrored[DAC1_URL] = BulkFile(OTHER_FILE, OTHER_VERSION)
-
-    with pytest.raises(ValueError, match=f"available is {OTHER_VERSION}"):
         fetch_bulk_file(
             UPath(tmp_path / "dac1.parquet"), dataset="dac1", observed_version=VERSION
         )
@@ -318,10 +246,10 @@ def test_fetch_bulk_file_refuses_the_mirror_copy_of_another_release(
 
 
 def test_fetch_bulk_file_refuses_a_file_it_cannot_date(
-    tmp_path: Path, oecd_hosts: OecdHosts
+    tmp_path: Path, reader: _Reader
 ) -> None:
-    """Test a file delivered without a Last-Modified date lands nothing"""
-    oecd_hosts.publish(DAC1_URL, BulkFile(OBSERVED_FILE, VERSION, last_modified=None))
+    """Test a file delivered without a publication date lands nothing"""
+    reader.published = None
 
     with pytest.raises(ValueError, match="without a Last-Modified date"):
         fetch_bulk_file(
