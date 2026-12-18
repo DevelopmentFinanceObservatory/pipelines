@@ -34,10 +34,6 @@ updates:
         applies-to: security-updates
         patterns: ['*']
     ignore:
-      # oda-data 3 removes the API imputed_multilateral_sectors uses and
-      # covers ODA only; the move is tracked in #240.
-      - dependency-name: oda-data
-        update-types: [version-update:semver-major]
       # uv-build is the build backend; its requirement caps are widened by hand,
       # because each release would otherwise open one ungrouped PR per project.
       - dependency-name: uv-build

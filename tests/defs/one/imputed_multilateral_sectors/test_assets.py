@@ -2,29 +2,27 @@ import json
 from datetime import UTC, date, datetime
 from importlib.metadata import version as installed_version
 from pathlib import Path
-from typing import NamedTuple
-from unittest.mock import patch
+from typing import Literal, NamedTuple
+from unittest.mock import MagicMock, patch
 
 import dagster as dg
 import pandas as pd
 import pytest
-from oda_data.clean_data.schema import ODASchema
-from oda_reader import BulkFileInfo
+from filelock import FileLock
+from oda_data import Context, ReleaseMismatchError
+from oda_reader import ScannedTable, TableLease
 from oda_reader.download.download_tools import CRS_FLOW_URL, MULTI_FLOW_URL
 from oda_reader.multisystem import MULTISYSTEM_BULK_LABEL
 from upath import UPath
 
 from dfo_pipelines.data_commons.export import DOCUMENTATION_FILES
 from dfo_pipelines.defs.one.imputed_multilateral_sectors.assets import (
-    CURRENCY,
-    FLOW_TYPES,
     IMPUTED_MULTILATERAL_SECTORS_EXPORT_SPEC,
     build_quality_metadata,
     fetch_imputed_multilateral_sectors,
     one_imputed_multilateral_sectors_dc_export,
     one_imputed_multilateral_sectors_source,
     resolve_bulk_versions,
-    verify_release_provenance,
 )
 from dfo_pipelines.extraction.oecd import CRS_BULK_LABEL
 from dfo_pipelines.orchestration.landing import Observation
@@ -58,74 +56,96 @@ def _observation(*, oda_data_version: str | None = None) -> Observation:
     )
 
 
-CRS_RELEASE_RECORD = {
-    "dataset": "CRSData",
-    "release_id": CRS_VERSION,
-    "downloaded_at": "2026-08-01T00:00:00",
-    "version": CRS_VERSION,
-}
-MULTISYSTEM_RELEASE_RECORD = {
-    "dataset": "MultiSystemData",
-    "release_id": MULTI_VERSION,
-    "downloaded_at": "2026-07-15T00:00:00",
-    "version": MULTI_VERSION,
-}
-VALID_PROVENANCE = {
-    "crs_release": CRS_RELEASE_RECORD,
-    "multisystem_release": MULTISYSTEM_RELEASE_RECORD,
-    "crosswalk_vintage": "2026-01-01",
-    "proxy_table_vintage": "2026-01-01",
-    "crs_channel_mapping_vintage": "2026-01-01",
-    "package_version": "2.8.1",
-    "parameters": {},
-}
+# IFC (provider 903, channel 44004) reports only other official flows (category 21)
+# to the CRS. Its spending over 2020-2022 splits 3 to 1, and one of France's two core
+# contributions goes to a channel that spends nothing.
+CRS_ROWS = [
+    {
+        "donor_code": 903,
+        "agency_code": 1,
+        "donor_name": "International Finance Corporation",
+        "agency_name": "International Finance Corporation",
+        "category": 21,
+        "year": year,
+        "recipient_code": recipient,
+        "purpose_code": 24010,
+        "usd_disbursement": disbursement,
+    }
+    for year, recipient, disbursement in [(2020, 248, 3.0), (2022, 645, 1.0)]
+]
+MULTISYSTEM_ROWS = [
+    {
+        "donor_code": 4,
+        "year": 2022,
+        "channel_code": channel,
+        "flow_type": "Disbursements",
+        "amount_type": "Current prices",
+        "aid_to_or_thru": "Core contributions to",
+        "amount": amount,
+    }
+    for channel, amount in [(44004, 12.0), (99999, 4.0)]
+]
 
 
-def _delivered(dataset: str, release: str | None) -> BulkFileInfo:
-    """A file oda_reader's mirror delivered, in its raw cache"""
-    return BulkFileInfo(
-        dataset=dataset,
-        release=release,
-        label_release=None,
-        downloaded=datetime(2026, 12, 18, tzinfo=UTC),
-        size_bytes=1,
-        derived_bytes=0,
-        stale=False,
-        path=Path(f"{dataset}.parquet"),
-        source="mirror",
-    )
+# The columns oda_data reads from each bulk file.
+SOURCE_COLUMNS = {
+    "crs": (
+        "donor_code recipient_code year flow_code bi_multi category finance_t aid_t "
+        "purpose_code channel_code keywords usd_commitment usd_disbursement "
+        "usd_received usd_grant_equiv gender environment dig trade rmnch drr "
+        "nutrition disability biodiversity climate_mitigation climate_adaptation "
+        "desertification"
+    ).split(),
+    "multisystem": (
+        "donor_code recipient_code year flow_code aid_t purpose_code channel_code "
+        "flow_type amount_type aid_to_or_thru amount"
+    ).split(),
+}
 
 
 class _Releases(NamedTuple):
-    """What oda_reader reports, for a test to change"""
+    """What oda_reader reports and delivers, for a test to change"""
 
     labels: dict[str, str | None]
-    delivered: list[BulkFileInfo]
+    delivered: dict[str, str]
+    lease: MagicMock
+
+
+def _write_table(path: Path, *, table: Literal["crs", "multisystem"]) -> None:
+    """A bulk file with every column oda_data reads, null where no row sets it"""
+    rows = {"crs": CRS_ROWS, "multisystem": MULTISYSTEM_ROWS}[table]
+    columns = dict.fromkeys([*SOURCE_COLUMNS[table], *rows[0]])
+    pd.DataFrame(rows).reindex(columns=list(columns)).to_parquet(path)
 
 
 @pytest.fixture(autouse=True)
-def releases():
+def releases(tmp_path_factory: pytest.TempPathFactory):
     """Both releases labelled with a date and delivered as observed"""
-    releases = _Releases(
-        labels={"crs": "v20260801", "multisystem": "v20260715"},
-        delivered=[
-            _delivered("crs", CRS_VERSION),
-            _delivered("multisystem", MULTI_VERSION),
-        ],
-    )
+    directory = tmp_path_factory.mktemp("oda_reader")
+    delivered = {"crs": CRS_VERSION, "multisystem": MULTI_VERSION}
+
+    def deliver(dataset: Literal["crs", "multisystem"], **_: object) -> TableLease:
+        path = directory / f"{dataset}.parquet"
+        _write_table(path, table=dataset)
+        table = ScannedTable(
+            path=path,
+            release=delivered[dataset],
+            label_release=None,
+            downloaded=datetime(2026, 12, 18, tzinfo=UTC),
+            columns=tuple(pd.read_parquet(path).columns),
+        )
+        return TableLease(table, FileLock(directory / f"{dataset}.lock"))
+
+    labels: dict[str, str | None] = {"crs": "v20260801", "multisystem": "v20260715"}
     with (
         patch(
             f"{OECD_MODULE}.label_release",
             autospec=True,
-            side_effect=lambda dataset, *, refresh: releases.labels[dataset],
+            side_effect=lambda dataset, *, refresh: labels[dataset],
         ),
-        patch(
-            f"{OECD_MODULE}.cache_info",
-            autospec=True,
-            return_value=releases.delivered,
-        ),
+        patch("oda_reader.lease", autospec=True, side_effect=deliver) as lease,
     ):
-        yield releases
+        yield _Releases(labels=labels, delivered=delivered, lease=lease)
 
 
 def _bulk_lookup(*, flow_url: str, label: str, bypass_annotation_cache: bool) -> tuple:
@@ -177,74 +197,33 @@ def test_resolve_bulk_versions_raises_when_multisystem_version_unavailable() -> 
         resolve_bulk_versions()
 
 
-def test_verify_release_provenance_raises_when_provenance_is_missing() -> None:
-    """Test a result with no provenance attrs is refused rather than trusted blind"""
-    with pytest.raises(ValueError, match=r"no result.attrs\['provenance'\]"):
-        verify_release_provenance(None)
-
-
-@pytest.mark.parametrize("release", [None, "supplied"], ids=["none", "supplied"])
-def test_verify_release_provenance_raises_when_the_crs_release_is_not_a_record(
-    release: object,
-) -> None:
-    """Test an unread or caller-supplied CRS leg is refused, not assumed fresh"""
-    provenance = {**VALID_PROVENANCE, "crs_release": release}
-    with pytest.raises(ValueError, match=f"CRS release provenance is {release!r}"):
-        verify_release_provenance(provenance)
-
-
-@pytest.mark.parametrize("release", [None, "supplied"], ids=["none", "supplied"])
-def test_verify_release_provenance_raises_when_the_multisystem_release_is_not_a_record(
-    release: object,
-) -> None:
-    """Test an unread or caller-supplied Members' Total Use leg is refused too"""
-    provenance = {**VALID_PROVENANCE, "multisystem_release": release}
-    with pytest.raises(
-        ValueError, match=f"Members' Total Use release provenance is {release!r}"
-    ):
-        verify_release_provenance(provenance)
-
-
 def _row(
     *,
     year: int,
-    donor_code: int,
-    channel_code: int,
-    recipient_code: int | None,
-    purpose_code: int | None,
+    provider: str,
+    channel: str,
+    recipient: str | None,
+    sector: str | None,
     value: float,
     currency: str = "USD",
     prices: str = "current",
     allocation_status: str,
-    share_channel_code: int | None,
+    share_channel: int | None,
     share_years: str | None,
 ) -> dict:
     return {
-        ODASchema.YEAR: year,
-        ODASchema.PROVIDER_CODE: donor_code,
-        ODASchema.CHANNEL_CODE: channel_code,
-        ODASchema.RECIPIENT_CODE: recipient_code,
-        ODASchema.PURPOSE_CODE: purpose_code,
-        ODASchema.VALUE: value,
-        ODASchema.CURRENCY: currency,
-        ODASchema.PRICES: prices,
+        "year": year,
+        "provider": provider,
+        "channel": channel,
+        "recipient": recipient,
+        "sector": sector,
+        "value": value,
+        "currency": currency,
+        "prices": prices,
         "allocation_status": allocation_status,
-        "share_channel_code": share_channel_code,
+        "share_channel": share_channel,
         "share_years": share_years,
     }
-
-
-def _result_frame(rows: list[dict], *, provenance: dict | None) -> pd.DataFrame:
-    """A 2.8.1-shaped imputed_multilateral_by_purpose result frame"""
-    frame = pd.DataFrame(rows).astype(
-        {
-            ODASchema.RECIPIENT_CODE: "Int64",
-            ODASchema.PURPOSE_CODE: "Int64",
-            "share_channel_code": "Int64",
-        }
-    )
-    frame.attrs["provenance"] = provenance
-    return frame
 
 
 # A frame stratified by allocation_status, with an unallocated row per year
@@ -253,101 +232,101 @@ def _result_frame(rows: list[dict], *, provenance: dict | None) -> pd.DataFrame:
 QUALITY_ROWS = [
     _row(
         year=2021,
-        donor_code=1,
-        channel_code=100,
-        recipient_code=200,
-        purpose_code=300,
+        provider="1",
+        channel="100",
+        recipient="200",
+        sector="300",
         value=10.0,
         allocation_status="imputed",
-        share_channel_code=100,
+        share_channel=100,
         share_years="2019-2021",
     ),
     _row(
         year=2021,
-        donor_code=1,
-        channel_code=100,
-        recipient_code=201,
-        purpose_code=301,
+        provider="1",
+        channel="100",
+        recipient="201",
+        sector="301",
         value=5.0,
         allocation_status="imputed",
-        share_channel_code=100,
+        share_channel=100,
         share_years="2019-2021",
     ),
     _row(
         year=2021,
-        donor_code=2,
-        channel_code=110,
-        recipient_code=None,
-        purpose_code=None,
+        provider="2",
+        channel="110",
+        recipient=None,
+        sector=None,
         value=3.0,
         allocation_status="unallocated",
-        share_channel_code=None,
+        share_channel=None,
         share_years=None,
     ),
     _row(
         year=2022,
-        donor_code=1,
-        channel_code=100,
-        recipient_code=200,
-        purpose_code=300,
+        provider="1",
+        channel="100",
+        recipient="200",
+        sector="300",
         value=-2.0,
         allocation_status="imputed",
-        share_channel_code=100,
+        share_channel=100,
         share_years="2020-2022",
     ),
     _row(
         year=2022,
-        donor_code=3,
-        channel_code=120,
-        recipient_code=None,
-        purpose_code=None,
+        provider="3",
+        channel="120",
+        recipient=None,
+        sector=None,
         value=7.0,
         allocation_status="unallocated",
-        share_channel_code=None,
+        share_channel=None,
         share_years=None,
     ),
     _row(
         year=2022,
-        donor_code=4,
-        channel_code=130,
-        recipient_code=210,
-        purpose_code=310,
+        provider="4",
+        channel="130",
+        recipient="210",
+        sector="310",
         value=4.0,
         allocation_status="stale_share",
-        share_channel_code=130,
+        share_channel=130,
         share_years="2018-2020",
     ),
     _row(
         year=2022,
-        donor_code=5,
-        channel_code=140,
-        recipient_code=220,
-        purpose_code=320,
+        provider="5",
+        channel="140",
+        recipient="220",
+        sector="320",
         value=4.0,
         allocation_status="proxy",
-        share_channel_code=140,
+        share_channel=140,
         share_years="2019-2021",
     ),
     _row(
         year=2022,
-        donor_code=5,
-        channel_code=140,
-        recipient_code=221,
-        purpose_code=321,
+        provider="5",
+        channel="140",
+        recipient="221",
+        sector="321",
         value=4.0,
         allocation_status="proxy",
-        share_channel_code=140,
+        share_channel=140,
         share_years="2019-2021",
     ),
     _row(
         year=2022,
-        donor_code=5,
-        channel_code=140,
-        recipient_code=222,
-        purpose_code=322,
+        provider="5",
+        channel="140",
+        recipient="222",
+        sector="322",
         value=4.0,
         allocation_status="proxy",
-        share_channel_code=140,
+        share_channel=140,
         share_years="2019-2021",
     ),
 ]
@@ -359,15 +338,13 @@ def test_build_quality_metadata_reports_hand_computed_values() -> None:
     Grand total value is 39 (13 imputed + 10 unallocated + 4 stale_share + 12
     proxy). 2021's total is 18 with 3 unallocated (1/6); 2022's total is 21
     with 7 unallocated (1/3). One row (donor 1, channel 100, 2022) is
-    negative at -2.0. Of the four (share_channel_code, share_years) windows,
+    negative at -2.0. Of the four (share_channel, share_years) windows,
     three concentrate all their money in one purpose code (a single row each
     for channel 100/2020-2022 and channel 130/2018-2020, and a 2:1 split for
     channel 100/2019-2021); the fourth (channel 140/2019-2021) splits evenly
     across three purposes at 1/3 each, under the 0.5 flag threshold.
     """
-    frame = _result_frame(QUALITY_ROWS, provenance=VALID_PROVENANCE)
-
-    metadata = build_quality_metadata(frame, provenance=VALID_PROVENANCE)
+    metadata = build_quality_metadata(pd.DataFrame(QUALITY_ROWS))
 
     assert metadata["value_share_status_imputed"] == dg.MetadataValue.float(13 / 39)
     assert metadata["value_share_status_unallocated"] == dg.MetadataValue.float(10 / 39)
@@ -387,8 +364,6 @@ def test_build_quality_metadata_reports_hand_computed_values() -> None:
     assert metadata[
         "single_purpose_concentration_flagged_count"
     ] == dg.MetadataValue.int(3)
-    assert metadata["crosswalk_vintage"] == dg.MetadataValue.text("2026-01-01")
-    assert metadata["package_version"] == dg.MetadataValue.text("2.8.1")
 
 
 def _patched_bulk_versions(versions: tuple[tuple[str, str], tuple[str, str]]):
@@ -409,7 +384,7 @@ def test_source_observe_fn_returns_metadata_and_data_version() -> None:
         _patched_bulk_versions(
             ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
         ),
-        patch(f"{ASSETS_MODULE}.installed_version", return_value="2.8.1"),
+        patch(f"{ASSETS_MODULE}.installed_version", return_value="3.0.1"),
     ):
         result = observe()
 
@@ -423,7 +398,7 @@ def test_source_observe_fn_returns_metadata_and_data_version() -> None:
                 MULTI_TEST_URL,
                 MULTI_VERSION,
                 "2026-07-15",
-                "2.8.1",
+                "3.0.1",
             ]
         )
     )
@@ -433,7 +408,7 @@ def test_source_observe_fn_returns_metadata_and_data_version() -> None:
     assert metadata["crs_version"] == dg.MetadataValue.text(CRS_VERSION)
     assert metadata["multisystem_url"] == dg.MetadataValue.text(MULTI_TEST_URL)
     assert metadata["multisystem_version"] == dg.MetadataValue.text(MULTI_VERSION)
-    assert metadata["oda_data_version"] == dg.MetadataValue.text("2.8.1")
+    assert metadata["oda_data_version"] == dg.MetadataValue.text("3.0.1")
 
 
 def test_source_data_version_moves_when_the_crs_token_alone_changes() -> None:
@@ -507,179 +482,85 @@ def test_source_data_version_moves_when_the_oda_data_version_alone_changes() -> 
         _patched_bulk_versions(
             ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
         ),
-        patch(f"{ASSETS_MODULE}.installed_version", return_value="2.8.1"),
+        patch(f"{ASSETS_MODULE}.installed_version", return_value="3.0.1"),
     ):
         baseline = observe()
     with (
         _patched_bulk_versions(
             ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
         ),
-        patch(f"{ASSETS_MODULE}.installed_version", return_value="2.9.0"),
+        patch(f"{ASSETS_MODULE}.installed_version", return_value="3.1.0"),
     ):
         changed = observe()
 
     assert baseline.data_version != changed.data_version
 
 
-CONFORMING_ROWS = [
-    _row(
-        year=2022,
-        donor_code=1,
-        channel_code=100,
-        recipient_code=200,
-        purpose_code=300,
-        value=1.0,
-        allocation_status="imputed",
-        share_channel_code=100,
-        share_years="2020-2022",
-    ),
-    _row(
-        year=2022,
-        donor_code=2,
-        channel_code=110,
-        recipient_code=201,
-        purpose_code=301,
-        value=1.0,
-        allocation_status="imputed",
-        share_channel_code=110,
-        share_years="2020-2022",
-    ),
-    _row(
-        year=2022,
-        donor_code=3,
-        channel_code=120,
-        recipient_code=202,
-        purpose_code=302,
-        value=1.0,
-        allocation_status="imputed",
-        share_channel_code=120,
-        share_years="2020-2022",
-    ),
-]
-
-
-def _matching_bulk_and_frame(rows: list[dict], *, provenance: dict | None):
-    """Context managers patching resolve_bulk_versions (matching) and the compute"""
-    frame = _result_frame(rows, provenance=provenance)
-    bulk_patch = _patched_bulk_versions(
-        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION)),
+def _bulk_versions_as_observed():
+    """Stand in for resolve_bulk_versions, returning the releases observed"""
+    return _patched_bulk_versions(
+        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
     )
-    compute_patch = patch(
-        f"{ASSETS_MODULE}.sector_imputations.imputed_multilateral_by_purpose",
-        autospec=True,
-        return_value=frame,
-    )
-    return bulk_patch, compute_patch
 
 
-def test_fetch_imputed_multilateral_sectors_raises_when_imputed_multilateral_by_purpose_returns_mixed_currencies(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("column", "value", "message"),
+    [
+        ("currency", "EUR", "unexpected currencies"),
+        ("prices", "constant", "unexpected prices"),
+    ],
+)
+def test_fetch_imputed_multilateral_sectors_refuses_rows_in_another_unit(
+    tmp_path: Path, column: str, value: str, message: str
 ) -> None:
-    """Test a currency other than USD in the returned frame stops the asset
+    """Test one row outside current USD stops the asset
 
-    Nothing else checks this: a silent oda_data default change here would
-    publish figures in the wrong currency while still labelling them
-    dcid:CurrencyUSD.
+    Nothing else checks this: the figures would be published in the wrong unit
+    while still labelled dcid:CurrencyUSD and dcid:Nominal.
     """
-    rows = [
-        {**CONFORMING_ROWS[0], ODASchema.CURRENCY: "USD"},
-        {**CONFORMING_ROWS[1], ODASchema.CURRENCY: "EUR"},
-    ]
-    bulk_patch, compute_patch = _matching_bulk_and_frame(
-        rows, provenance=VALID_PROVENANCE
-    )
+    frame = pd.DataFrame([QUALITY_ROWS[0], {**QUALITY_ROWS[1], column: value}])
 
     with (
-        bulk_patch,
-        compute_patch,
-        pytest.raises(ValueError, match="unexpected currencies"),
+        _bulk_versions_as_observed(),
+        patch.object(Context, "records", autospec=True, return_value=frame),
+        pytest.raises(ValueError, match=message),
     ):
         fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
 
-
-def test_fetch_imputed_multilateral_sectors_raises_when_imputed_multilateral_by_purpose_returns_non_current_prices(
-    tmp_path: Path,
-) -> None:
-    """Test constant-price rows in the returned frame stop the asset
-
-    base_year stays unset so imputed_multilateral_by_purpose is expected to
-    report "current" prices; a silent default change to constant prices would
-    publish figures still labelled dcid:Nominal.
-    """
-    rows = [
-        {**CONFORMING_ROWS[0], ODASchema.PRICES: "current"},
-        {**CONFORMING_ROWS[1], ODASchema.PRICES: "constant"},
-    ]
-    bulk_patch, compute_patch = _matching_bulk_and_frame(
-        rows, provenance=VALID_PROVENANCE
-    )
-
-    with (
-        bulk_patch,
-        compute_patch,
-        pytest.raises(ValueError, match="unexpected prices"),
-    ):
-        fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_fetch_imputed_multilateral_sectors_calls_the_compute_with_refresh_and_flow_types(
-    tmp_path: Path,
-) -> None:
-    """Test the compute is forced fresh and the ODA+OOF share basis is explicit
-
-    imputed_multilateral_by_purpose has no cache to invalidate directly;
-    refresh=True is what forces a fresh CRS and Members' Total Use read.
-    flow_types is passed explicitly rather than relied on as a default; see
-    FLOW_TYPES for why both flow types are needed.
-    """
-    bulk_patch, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=VALID_PROVENANCE
-    )
-
-    with bulk_patch, compute_patch as imputed_multilateral_by_purpose:
-        fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
-
-    imputed_multilateral_by_purpose.assert_called_once_with(
-        currency=CURRENCY, base_year=None, flow_types=FLOW_TYPES, refresh=True
-    )
-
-
-def test_fetch_imputed_multilateral_sectors_writes_the_parquet_and_returns_the_release_for_a_conforming_frame(
+def test_fetch_imputed_multilateral_sectors_writes_the_rows_oda_data_computes(
     landing_directory: UPath,
-    releases: _Releases,
 ) -> None:
-    """Test a conforming frame passes the guards and is written out in full
+    """Test oda_data's own computation on small bulk files is landed and described
 
-    A conforming frame carries {"USD"} currency and {"current"} prices,
-    with matching provenance.
+    IFC reports only other official flows, so a share basis of ODA alone would leave
+    its contribution unallocated.
     """
-    file_path = landing_directory / "imputed_multilateral_sectors.parquet"
-    expected = _result_frame(CONFORMING_ROWS, provenance=VALID_PROVENANCE)
-    bulk_patch = _patched_bulk_versions(
-        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION)),
-    )
-    # oda_data repoints oda_reader's cache, so the files show only after the compute.
-    delivered = releases.delivered.copy()
-    releases.delivered.clear()
-
-    def compute(**_kwargs: object) -> pd.DataFrame:
-        releases.delivered.extend(delivered)
-        return expected
-
-    compute_patch = patch(
-        f"{ASSETS_MODULE}.sector_imputations.imputed_multilateral_by_purpose",
-        autospec=True,
-        side_effect=compute,
-    )
-
-    with bulk_patch, compute_patch:
+    with _bulk_versions_as_observed():
         fetched = fetch_imputed_multilateral_sectors(landing_directory, _observation())
 
-    with file_path.open("rb") as handle:
+    with (landing_directory / "imputed_multilateral_sectors.parquet").open(
+        "rb"
+    ) as handle:
         written = pd.read_parquet(handle)
-    # Parquet round trip preserves the nullable Int64 columns and float/str
-    # dtypes here, so the frame comes back byte-for-byte comparable.
-    pd.testing.assert_frame_equal(written, expected)
+    columns = [
+        "year",
+        "provider",
+        "channel",
+        "recipient",
+        "sector",
+        "allocation_status",
+        "share_channel",
+        "value",
+    ]
+    rows = written[columns].astype(object).where(written[columns].notna(), None)
+    assert sorted(rows.itertuples(index=False, name=None), key=lambda r: r[-1]) == [
+        (2022, "4", "44004", "645", "24010", "imputed", 44004, 3.0),
+        (2022, "4", "99999", None, None, "unallocated", None, 4.0),
+        (2022, "4", "44004", "248", "24010", "imputed", 44004, 9.0),
+    ]
 
     assert fetched.release_dates == {
         "crs": date(2026, 8, 1),
@@ -688,94 +569,25 @@ def test_fetch_imputed_multilateral_sectors_writes_the_parquet_and_returns_the_r
     metadata = fetched.metadata
     assert metadata["crs_version"] == CRS_VERSION
     assert metadata["multisystem_version"] == MULTI_VERSION
-    assert metadata["package_version"] == dg.MetadataValue.text("2.8.1")
-    assert metadata["value_share_status_imputed"] == dg.MetadataValue.float(1.0)
+    assert metadata["package_version"] == installed_version("oda-data")
+    assert metadata["value_share_status_imputed"] == dg.MetadataValue.float(0.75)
 
 
-def _refused_and_nothing_written(
-    tmp_path: Path,
-    *,
-    bulk_patch,
-    compute_patch,
-    match: str | None = None,
+@pytest.mark.parametrize("dataset", ["crs", "multisystem"])
+def test_fetch_imputed_multilateral_sectors_writes_nothing_when_a_file_delivered_is_not_the_release_observed(
+    tmp_path: Path, releases: _Releases, dataset: str
 ) -> None:
-    file_path = tmp_path / "imputed_multilateral_sectors.parquet"
+    """Test a file of another release refuses, though the OECD still reports the
+    release observed, as when oda_reader's mirror delivers an older copy"""
+    releases.delivered[dataset] = OTHER_VERSION
 
-    with bulk_patch, compute_patch, pytest.raises(ValueError, match=match):
+    with (
+        _bulk_versions_as_observed(),
+        pytest.raises(ReleaseMismatchError, match=OTHER_VERSION),
+    ):
         fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
 
-    assert not file_path.exists()
-
-
-def test_fetch_imputed_multilateral_sectors_writes_nothing_when_provenance_is_missing(
-    tmp_path: Path,
-) -> None:
-    """Test a result with no provenance attrs refuses before writing anything"""
-    bulk_patch, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=None
-    )
-    _refused_and_nothing_written(
-        tmp_path, bulk_patch=bulk_patch, compute_patch=compute_patch
-    )
-
-
-def test_fetch_imputed_multilateral_sectors_writes_nothing_when_a_release_is_none(
-    tmp_path: Path,
-) -> None:
-    """Test an unread CRS leg refuses before writing anything"""
-    provenance = {**VALID_PROVENANCE, "crs_release": None}
-    bulk_patch, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=provenance
-    )
-    _refused_and_nothing_written(
-        tmp_path, bulk_patch=bulk_patch, compute_patch=compute_patch
-    )
-
-
-def test_fetch_imputed_multilateral_sectors_writes_nothing_when_a_release_is_supplied(
-    tmp_path: Path,
-) -> None:
-    """Test a caller-supplied Members' Total Use leg refuses before writing anything"""
-    provenance = {**VALID_PROVENANCE, "multisystem_release": "supplied"}
-    bulk_patch, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=provenance
-    )
-    _refused_and_nothing_written(
-        tmp_path, bulk_patch=bulk_patch, compute_patch=compute_patch
-    )
-
-
-@pytest.mark.parametrize(
-    ("delivered", "message"),
-    [
-        (
-            [
-                _delivered("crs", OTHER_VERSION),
-                _delivered("multisystem", MULTI_VERSION),
-            ],
-            "'crs' file delivered .* is another release",
-        ),
-        (
-            [_delivered("crs", CRS_VERSION), _delivered("multisystem", OTHER_VERSION)],
-            "'multisystem' file delivered .* is another release",
-        ),
-        ([_delivered("multisystem", MULTI_VERSION)], "records no 'crs' file"),
-        ([_delivered("crs", CRS_VERSION)], "records no 'multisystem' file"),
-    ],
-    ids=["other crs", "other multisystem", "no crs", "no multisystem"],
-)
-def test_fetch_imputed_multilateral_sectors_writes_nothing_when_a_file_read_is_not_the_release_observed(
-    tmp_path: Path, releases: _Releases, delivered: list[BulkFileInfo], message: str
-) -> None:
-    """Test a file of another release, or with no record, refuses, though the
-    provenance and the OECD both report the release observed"""
-    bulk_patch, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=VALID_PROVENANCE
-    )
-    releases.delivered[:] = delivered
-    _refused_and_nothing_written(
-        tmp_path, bulk_patch=bulk_patch, compute_patch=compute_patch, match=message
-    )
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize("undated", ["crs", "multisystem"])
@@ -784,18 +596,14 @@ def test_fetch_imputed_multilateral_sectors_does_not_compute_when_a_label_carrie
 ) -> None:
     """Test a release that cannot be dated refuses before computing"""
     releases.labels[undated] = None
-    bulk_patch, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=VALID_PROVENANCE
-    )
 
     with (
-        bulk_patch,
-        compute_patch as imputed_multilateral_by_purpose,
+        _bulk_versions_as_observed(),
         pytest.raises(ValueError, match=f"{undated!r} carries no release id"),
     ):
         fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
 
-    imputed_multilateral_by_purpose.assert_not_called()
+    releases.lease.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -807,47 +615,32 @@ def test_fetch_imputed_multilateral_sectors_does_not_compute_when_a_label_carrie
     ids=["version", "url"],
 )
 def test_fetch_imputed_multilateral_sectors_refuses_a_release_that_moved_before_the_compute(
-    tmp_path: Path, crs_release: tuple[str, str]
+    tmp_path: Path, releases: _Releases, crs_release: tuple[str, str]
 ) -> None:
     """Test a CRS bulk file republished, or moved to another URL under the same
     token, since the observation refuses before computing"""
-    _, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=VALID_PROVENANCE
-    )
-    bulk_patch = _patched_bulk_versions(
-        (crs_release, (MULTI_TEST_URL, MULTI_VERSION)),
-    )
-
     with (
-        bulk_patch,
-        compute_patch as imputed_multilateral_by_purpose,
+        _patched_bulk_versions((crs_release, (MULTI_TEST_URL, MULTI_VERSION))),
         pytest.raises(ValueError, match="after it was observed: observe it again"),
     ):
         fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
 
-    imputed_multilateral_by_purpose.assert_not_called()
+    releases.lease.assert_not_called()
     assert list(tmp_path.iterdir()) == []
 
 
-def test_fetch_imputed_multilateral_sectors_writes_nothing_when_oda_data_differs_from_the_observed(
-    tmp_path: Path,
+def test_fetch_imputed_multilateral_sectors_does_not_compute_when_oda_data_differs_from_the_observed(
+    tmp_path: Path, releases: _Releases
 ) -> None:
     """Test an oda-data other than the one observed refuses before computing"""
-    _, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=VALID_PROVENANCE
-    )
-
-    with (
-        compute_patch as imputed_multilateral_by_purpose,
-        pytest.raises(
-            ValueError, match="observe one_imputed_multilateral_sectors_source again"
-        ),
+    with pytest.raises(
+        ValueError, match="observe one_imputed_multilateral_sectors_source again"
     ):
         fetch_imputed_multilateral_sectors(
             UPath(tmp_path), _observation(oda_data_version="0.0.1")
         )
 
-    imputed_multilateral_by_purpose.assert_not_called()
+    releases.lease.assert_not_called()
 
 
 IMPUTED_STATVAR_DCID = (

@@ -23,14 +23,14 @@ tokens. The release date of each file comes from the `-vYYYYMMDD` suffix of its 
 annotations. `one_imputed_multilateral_sectors_source` observes the tokens and the release dates daily, so the
 pipeline reruns when any of them changes, and the observation fails when a label carries no date.
 
-`one_imputed_multilateral_sectors_landing` calls `imputed_multilateral_by_purpose` with `refresh=True`, so
-every materialization reads both releases again rather than `oda-data`'s cached copy. Before that compute, the
-run stops when either bulk file's URL or token differs from the observed one, when either label carries no
-release date, or when the installed `oda-data` is not the version observed. After it,
-`verify_delivered_release` compares the token `oda_reader` recorded for each file it delivered with the
-observed one, because `oda_reader` can deliver an older copy from its mirror when the OECD refuses a download.
-The run writes no parquet file and no metadata when a delivered file is another release or has no record, or
-when the result's `result.attrs["provenance"]` does not record a read of both releases.
+`one_imputed_multilateral_sectors_landing` reads the rows of `oda-data`'s `one.crs.imputed_multilateral_oda`
+indicator through an `oda_data.Context` whose `releases` pin the CRS and Members' Total Use to the observed
+tokens. Before that compute, the run stops when either bulk file's URL or token differs from the observed one,
+when either label carries no release date, or when the installed `oda-data` is not the version observed. The
+context then compares the token `oda_reader` recorded for each file it delivered with the pinned one, because
+`oda_reader` can deliver an older copy from its mirror when the OECD refuses a download. A file of another
+release raises `ReleaseMismatchError` before `oda-data` reads it, and the run writes no parquet file and no
+metadata. A copy already in `oda_reader`'s cache is read only when it carries the pinned token.
 
 ## Mark the partial year
 
@@ -41,14 +41,14 @@ and Members' Total Use have had that final release.
 
 ## Compute the imputed spending
 
-For each provider, `oda-data`'s `imputed_multilateral_by_purpose` function takes the provider's core
+For each official provider, `oda-data`'s `one.crs.imputed_multilateral_oda` indicator takes the provider's core
 contributions to each multilateral and spreads them across sectors and recipients in the same proportions
-that multilateral's own CRS-reported spending followed over its current three-year window (`period_length`,
-default 3). Those shares are computed over CRS spending flagged Official Development Assistance (ODA) or
-Other Official Flows (OOF) combined (`flow_types=("ODA", "OOF")`), because several multilateral channels,
-among them IBRD, EBRD, IFC and IDB Invest, report only OOF to the CRS; an ODA-only share basis would leave
-those channels with no CRS spending to compute a share from. `flow_types=("ODA", "OOF")` affects only the
-CRS spending the shares are computed from, not the core-contribution amounts read from Members' Total Use.
+that multilateral's own CRS-reported spending followed over its current three-year window. Those shares are
+computed over CRS spending flagged Official Development Assistance (ODA) or Other Official Flows (OOF)
+combined, CRS categories 10 and 21, because several multilateral channels, among them IBRD, EBRD, IFC and IDB
+Invest, report only OOF to the CRS; an ODA-only share basis would leave those channels with no CRS spending to
+compute a share from. `oda-data` fixes the three-year window and the two categories. The categories affect only
+the CRS spending the shares are computed from, not the core-contribution amounts read from Members' Total Use.
 Every value is a gross disbursement at current US dollar prices.
 
 An observation is dated to the year the provider made the contribution, not to the years the underlying
@@ -64,9 +64,9 @@ reconcile against headline grant-equivalent ODA figures, which measure the same 
 ## Resolve which channel the money passed through
 
 Each multilateral's CRS spending resolves to a DAC channel code through a crosswalk `oda-data` ships and
-maintains under review, keyed on the exact `(provider_code, agency_code)` pair the CRS reports. A
-`(provider_code, agency_code)` pair carrying nonzero value with no reviewed row in that crosswalk raises
-`UnmappedChannelError` inside `imputed_multilateral_by_purpose`, and nothing in this pipeline catches it: a
+maintains under review, keyed on the exact provider and agency code pair the CRS reports. A
+provider and agency pair carrying nonzero value with no reviewed row in that crosswalk raises
+`UnmappedChannelError` inside `oda-data`, and nothing in this pipeline catches it: a
 new OECD channel appearing in the CRS before it has been reviewed and added to the crosswalk fails the run
 loudly.
 
@@ -82,18 +82,18 @@ the same `allocation_status` and together summing to the contribution:
 
 - `imputed`: the channel's own CRS spending in its current three-year window produced the share.
 - `stale_share`: the channel reported no CRS spending in its current window, so its most recent window with
-  data, within `max_share_age` (default 5) years, is used instead.
+  data, ending at most five years earlier, is used instead.
 - `proxy`: a reviewed proxy channel's shares stand in for the channel's own; for example, the Multilateral
   Debt Relief Initiative uses IDA's shares. A fixed purpose code carries no recipient of its own, so a
   fixed-purpose proxy row, for example UN peacekeeping core contributions under purpose code 15230, carries
-  a null `recipient_code` instead.
+  a null `recipient` instead.
 - `unallocated`: no usable share exists, at any age, from the channel itself or a reviewed proxy; both
-  `recipient_code` and `purpose_code` are null.
+  `recipient` and `sector` are null.
 
 `stg_imputed_multilateral_sectors.sql` keeps rows for all four allocation statuses, so a provider's total
-across this dataset always equals its Members' Total Use core contributions. A null `recipient_code`, from a
+across this dataset always equals its Members' Total Use core contributions. A null `recipient`, from a
 fixed-purpose proxy row or an `unallocated` row, is published against DAC recipient code 9998, "Bilateral,
-unallocated/unspecified"; an `unallocated` row's null `purpose_code` is published against CRS purpose code
+unallocated/unspecified"; an `unallocated` row's null `sector` is published against CRS purpose code
 998, "Unallocated/unspecified". The `unallocated` share of that year's total core money, reported in
 `one_imputed_multilateral_sectors_landing`'s materialization metadata under
 `unallocated_value_share_by_year`, is a coverage figure over the published values.

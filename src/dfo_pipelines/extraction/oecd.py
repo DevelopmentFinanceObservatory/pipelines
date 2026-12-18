@@ -119,8 +119,7 @@ def verify_delivered_release(dataset: str, *, observed_version: str) -> None:
     oda_reader serves an older copy from its mirror, with only a warning, when the
     OECD refuses the download, and the OECD can republish between the observation and
     the download. oda_reader's raw cache records the version of the bytes delivered.
-    Call this after the download, in the same process, since oda_data repoints that
-    cache.
+    Call this after the download.
 
     Args:
         dataset: oda_reader's name for the bulk file, such as "crs".
