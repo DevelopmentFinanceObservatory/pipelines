@@ -2,6 +2,9 @@ from pathlib import Path
 
 import dagster as dg
 
+from dfo_pipelines.orchestration.credentials import (
+    use_service_account_key_from_environment,
+)
 from dfo_pipelines.orchestration.environment import Environment, dfo_environment
 from dfo_pipelines.resources.climate_finance_export import (
     ClimateFinanceExportResource,
@@ -19,6 +22,7 @@ from dfo_pipelines.resources.warehouse import (
 
 @dg.definitions
 def defs():
+    use_service_account_key_from_environment()
     environment = dfo_environment()
     loaded = dg.load_from_defs_folder(path_within_project=Path(__file__).parent)
     return dg.Definitions.merge(
