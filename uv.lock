@@ -12,6 +12,7 @@ exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for 
 exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
+dcp-tools = false
 oda-reader = false
 
 [manifest]
@@ -803,7 +804,7 @@ wheels = [
 
 [[package]]
 name = "dcp-tools"
-version = "1.2.1"
+version = "1.2.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "datacommons-admin" },
@@ -813,9 +814,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b0/3c/55b700e161ebf9fbc298dc32fc18f65849662181f94314cc26f31b15e702/dcp_tools-1.2.1.tar.gz", hash = "sha256:c1a462acf0eed0979155cbfe0511adf031de56711e521b13c2da6bfc6f5a5d9a", size = 52531, upload-time = "2026-12-02T11:17:54.996Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1b/b5/a7d65692a0cfd33f5bde8b49a99b4d98365afb16d2e1ff0db59171f7d7b8/dcp_tools-1.2.2.tar.gz", hash = "sha256:7676e2c0ce1f34b5f12a0d3f965e00a6c54f0789250f817836af9faea2ebb878", size = 50256, upload-time = "2026-12-18T15:17:27.541Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/21/086660195d9164b9d0a010f4832a3ed3de20bd1948cec1d6dc3b20c90945/dcp_tools-1.2.1-py3-none-any.whl", hash = "sha256:849e3ee2cdd4f4d2861760190f4d5963618fdd04b8c7a578b7ad4adf95050d4f", size = 63306, upload-time = "2026-12-02T11:17:54.043Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/7a/6621c43a01def51fff9303a378902b765e0fd10413300456f9cee3dcf8d9/dcp_tools-1.2.2-py3-none-any.whl", hash = "sha256:3380acacbc5d28c4e2a44013cfdded874febd1da9a6934c5c0573f763d663ac1", size = 63467, upload-time = "2026-12-18T15:17:26.456Z" },
 ]
 
 [[package]]
@@ -896,7 +897,7 @@ requires-dist = [
     { name = "dagster-duckdb", specifier = ">=0.29.10" },
     { name = "dbt-bigquery", specifier = ">=1.12.4" },
     { name = "dbt-duckdb", specifier = ">=1.10.1" },
-    { name = "dcp-tools", specifier = ">=1.2.1" },
+    { name = "dcp-tools", specifier = ">=1.2.2" },
     { name = "dfo-ontology", git = "https://github.com/DevelopmentFinanceObservatory/ontology?rev=56a4d77084ab15f0814bdaae1dc39d5d97ee6355" },
     { name = "gcsfs", specifier = ">=2026.6.0" },
     { name = "google-cloud-bigquery", extras = ["bqstorage"], specifier = ">=3.47.0" },
