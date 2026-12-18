@@ -17,7 +17,7 @@ dependencies = [
     "dbt-duckdb>=1.10.1",
     "dbt-bigquery>=1.12.4",
     "httpx>=0.28.0",
-    "oda-reader>=1.18.0",
+    "oda-reader>=1.18.1",
     "openpyxl>=3.1.0",
     "pyarrow>=23.0.0",
     "universal-pathlib>=0.3.10",
@@ -144,7 +144,7 @@ required-version = ">=0.9.17"
 # needs `exclude-newer-package = { <name> = false }` until it ages past the gate.
 # Git sources (dfo-ontology) are outside the gate.
 exclude-newer = "7 days"
-# Drop each entry once its release is seven days old: oda-reader 1.18.0 and
+# Drop each entry once its release is seven days old: oda-reader 1.18.1 and
 # dcp-tools 1.2.2.
 exclude-newer-package = { oda-reader = false, dcp-tools = false }
 # datacommons-db (via dcp-tools -> datacommons-admin) declares `setuptools<=80.0.0`

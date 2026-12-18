@@ -904,7 +904,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "imf-reader", specifier = ">=2.3.0" },
     { name = "oda-data", specifier = ">=3.0.1" },
-    { name = "oda-reader", specifier = ">=1.18.0" },
+    { name = "oda-reader", specifier = ">=1.18.1" },
     { name = "openpyxl", specifier = ">=3.1.0" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pyarrow", specifier = ">=23.0.0" },
@@ -2094,7 +2094,7 @@ wheels = [
 
 [[package]]
 name = "oda-reader"
-version = "1.18.0"
+version = "1.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "filelock" },
@@ -2107,9 +2107,9 @@ dependencies = [
     { name = "requests" },
     { name = "requests-cache" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/63/a6/3f66960f31c0d1f0ea1f795c1051e2c64ddf4705c1400a3fdd9ff9483d1f/oda_reader-1.18.0.tar.gz", hash = "sha256:507c7aaca0ccd642d8c0b2ff0fbfb5b52441f9cccad9026c2d4b23795677e73f", size = 174267, upload-time = "2026-12-18T11:40:01.846Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/05/07/e0890d31df81d0fbe4339e7d56c07375aaa74f568a6ab2d622c6413e84b2/oda_reader-1.18.1.tar.gz", hash = "sha256:336760f19bdb12bf1bea549f42d9182eb1ea8396e73a426bbd140435e26b6a3d", size = 178732, upload-time = "2026-12-18T21:42:15.174Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4d/8b/95059ca6f9c1be0f3e5863b36920a833f8f843dddeb338fcd9e28191f2d2/oda_reader-1.18.0-py3-none-any.whl", hash = "sha256:09141c850aad627ff708c73dd31f31e1f2cd173aff032dddb828b731836882eb", size = 201755, upload-time = "2026-12-18T11:40:00.536Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/8d/137a4b7214f496950eed0bb9e3f19d3cca0aa5aa412c24f295a852098cb4/oda_reader-1.18.1-py3-none-any.whl", hash = "sha256:fdce122903ced59d500a1438db4e5d3d2cc775ae2caba51de94ff68971ad6414", size = 206431, upload-time = "2026-12-18T21:42:13.896Z" },
 ]
 
 [[package]]
