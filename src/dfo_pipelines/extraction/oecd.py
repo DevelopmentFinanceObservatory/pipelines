@@ -3,14 +3,10 @@ import shutil
 import tempfile
 from collections.abc import Mapping
 from datetime import date
-from pathlib import Path
 from typing import Any, Literal
 
-import pyarrow as pa
-import pyarrow.parquet as pq
 from oda_reader import BulkFileNotCachedError, label_release, release, scan
 from oda_reader.download.download_tools import get_bulk_file_url_with_version
-from oda_reader.schemas.bulk_columns import DOTSTAT_TABLE_COLUMNS
 from upath import UPath
 
 from dfo_pipelines.extraction.metadata import FetchedRelease
@@ -19,8 +15,18 @@ type BulkDataset = Literal["crs", "dac1", "dac2a", "dac2b", "multisystem"]
 
 CRS_BULK_LABEL = "CRS-Parquet"
 
-# DAC parquet column pairs differ only in case, which DuckDB and BigQuery can't hold.
+# The raw tables' name for each DAC1, DAC2a or DAC2b column a landing file names
+# otherwise.
 DAC_COLUMN_RENAMES = {
+    # Files as oda_reader converts them
+    "aidtype_code": "AIDTYPE",
+    "flows_code": "FLOWS",
+    "amounttype_code": "AMOUNTTYPE",
+    "data_type_code": "DATATYPE",
+    "year": "Year",
+    "value": "Value",
+    # Files landed under the published names, whose column pairs differ only in case,
+    # which DuckDB and BigQuery can't hold
     "DONOR": "donor_code",
     "Donor": "donor_name",
     "RECIPIENT": "recipient_code",
@@ -28,14 +34,6 @@ DAC_COLUMN_RENAMES = {
     "PART": "part_code",
     "Part": "part_name",
 }
-
-# The published name of each column oda_reader converts in a DAC1, DAC2a or DAC2b
-# file. It reads the year from TIME and drops Year, which repeats it.
-_PUBLISHED_DAC_COLUMNS = {
-    column.name: published
-    for published, column in DOTSTAT_TABLE_COLUMNS.items()
-    if column is not None
-} | {"year": "Year"}
 
 
 def resolve_bulk_file(*, flow_url: str, label: str) -> tuple[str, str]:
@@ -147,28 +145,6 @@ def verify_release_available(dataset: BulkDataset, *, observed_version: str) -> 
         )
 
 
-def _write_with_published_names(converted: Path, landing_path: UPath) -> None:
-    """Copy a DAC file oda_reader converted, under the column names the OECD publishes
-
-    A column oda_reader does not know keeps the snake_case name it gives it.
-    Codes are widened to the 64-bit integers `sources.yml` declares.
-    """
-    source = pq.ParquetFile(converted)
-    schema = pa.schema(
-        pa.field(
-            _PUBLISHED_DAC_COLUMNS.get(field.name, field.name),
-            pa.int64() if pa.types.is_integer(field.type) else field.type,
-        )
-        for field in source.schema_arrow
-    )
-    with (
-        landing_path.open("wb") as landed,
-        pq.ParquetWriter(landed, schema) as writer,
-    ):
-        for batch in source.iter_batches():
-            writer.write_batch(batch.rename_columns(schema.names).cast(schema))
-
-
 def fetch_bulk_file(
     file_path: UPath,
     *,
@@ -178,9 +154,9 @@ def fetch_bulk_file(
 ) -> FetchedRelease:
     """Write the release of an OECD bulk file that was observed to `file_path`
 
-    The file keeps the column names the OECD publishes, apart from one it adds to a
-    DAC1, DAC2a or DAC2b file that oda_reader does not know, which is in snake_case.
-    Those files leave out TIME, which repeats Year.
+    The file is written as oda_reader delivers it: the CRS as published, and DAC1,
+    DAC2a and DAC2b as the parquet file oda_reader converts the published CSV to, under
+    its column names.
 
     Args:
         file_path: Path in the landing directory the bulk file is written to.
@@ -211,11 +187,8 @@ def fetch_bulk_file(
                 f"The {dataset!r} file was delivered without a Last-Modified date, "
                 "so its release cannot be dated"
             )
-        if dataset == "crs":
-            with table.path.open("rb") as delivered, file_path.open("wb") as landed:
-                shutil.copyfileobj(delivered, landed)
-        else:
-            _write_with_published_names(table.path, file_path)
+        with table.path.open("rb") as delivered, file_path.open("wb") as landed:
+            shutil.copyfileobj(delivered, landed)
     return FetchedRelease(
         release_dates={"source": released}, metadata={"version": observed_version}
     )

@@ -21,13 +21,16 @@ from dfo_pipelines.defs.one.imputed_multilateral_sectors.assets import (
     build_quality_metadata,
     fetch_imputed_multilateral_sectors,
     one_imputed_multilateral_sectors_dc_export,
+    one_imputed_multilateral_sectors_raw_tables,
     one_imputed_multilateral_sectors_source,
     resolve_bulk_versions,
 )
+from dfo_pipelines.extraction.metadata import write_extraction_metadata
 from dfo_pipelines.extraction.oecd import CRS_BULK_LABEL
 from dfo_pipelines.orchestration.landing import Observation
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
-from tests.helpers import exported_directory, warehouse_with_tables
+from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
+from tests.helpers import DOWNLOADED_AT, exported_directory, warehouse_with_tables
 
 ASSETS_MODULE = "dfo_pipelines.defs.one.imputed_multilateral_sectors.assets"
 OECD_MODULE = "dfo_pipelines.extraction.oecd"
@@ -537,7 +540,7 @@ def test_fetch_imputed_multilateral_sectors_writes_the_rows_oda_data_computes(
     landing_directory: UPath, releases: _Releases
 ) -> None:
     """Test oda_data's own computation on small bulk files is landed and described,
-    under the landing's column names and the release dates observed
+    under the release dates observed
 
     IFC reports only other official flows, so a share basis of ODA alone would leave
     its contribution unallocated.
@@ -552,12 +555,12 @@ def test_fetch_imputed_multilateral_sectors_writes_the_rows_oda_data_computes(
         written = pd.read_parquet(handle)
     columns = [
         "year",
-        "donor_code",
-        "channel_code",
-        "recipient_code",
-        "purpose_code",
+        "provider",
+        "channel",
+        "recipient",
+        "sector",
         "allocation_status",
-        "share_channel_code",
+        "share_channel",
         "value",
     ]
     rows = written[columns].astype(object).where(written[columns].notna(), None)
@@ -576,6 +579,52 @@ def test_fetch_imputed_multilateral_sectors_writes_the_rows_oda_data_computes(
     assert metadata["multisystem_version"] == MULTI_VERSION
     assert metadata["package_version"] == installed_version("oda-data")
     assert metadata["value_share_status_imputed"] == dg.MetadataValue.float(0.75)
+
+
+def test_raw_table_renames_the_code_columns_of_oda_data(tmp_path: Path) -> None:
+    """Test the raw table names oda_data's code columns as staging reads them"""
+    landing = tmp_path / "landing"
+    landing.mkdir()
+    row = {
+        "provider": "4",
+        "recipient": "645",
+        "channel": "44004",
+        "sector": "24010",
+        "share_channel": 44004,
+        "year": 2022,
+        "value": 3.0,
+    }
+    pd.DataFrame([row]).to_parquet(landing / "imputed_multilateral_sectors.parquet")
+    write_extraction_metadata(
+        UPath(landing),
+        downloaded_at=DOWNLOADED_AT,
+        run_id="example-run",
+        release_dates={"crs": date(2026, 8, 1), "multisystem": date(2026, 7, 15)},
+    )
+    warehouse = DuckDBWarehouseResource(database=str(tmp_path / "database.duckdb"))
+
+    @dg.asset(key="one_imputed_multilateral_sectors_landing")
+    def landed() -> str:
+        return str(landing)
+
+    dg.materialize(
+        [landed, one_imputed_multilateral_sectors_raw_tables],
+        resources={"warehouse": warehouse},
+    )
+
+    assert warehouse.get_rows(
+        "one_imputed_multilateral_sectors.raw_imputed_multilateral_sectors"
+    ) == [
+        {
+            "donor_code": "4",
+            "recipient_code": "645",
+            "channel_code": "44004",
+            "purpose_code": "24010",
+            "share_channel_code": 44004,
+            "year": 2022,
+            "value": 3.0,
+        }
+    ]
 
 
 @pytest.mark.parametrize("dataset", ["crs", "multisystem"])

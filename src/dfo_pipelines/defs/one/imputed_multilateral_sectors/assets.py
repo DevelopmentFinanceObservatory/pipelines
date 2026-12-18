@@ -32,8 +32,8 @@ INDICATOR = "one.crs.imputed_multilateral_oda"
 BASIS = "gross_disbursement"
 CURRENCY = "USD"
 
-# The landing file's name for each column oda_data names otherwise.
-_LANDING_COLUMNS = {
+# The raw table's name for each column oda_data names otherwise.
+_COLUMN_RENAMES = {
     "provider": "donor_code",
     "recipient": "recipient_code",
     "channel": "channel_code",
@@ -204,8 +204,7 @@ def fetch_imputed_multilateral_sectors(
     `allocation_status` records whether a row's purpose shares came from the
     channel's own current-window CRS spending (`imputed`), a stale window
     (`stale_share`), a reviewed proxy channel (`proxy`), or could not be
-    allocated at all (`unallocated`, with `recipient` and `sector` null). The
-    landing file names the code columns as `_LANDING_COLUMNS` gives them.
+    allocated at all (`unallocated`, with `recipient` and `sector` null).
 
     A bulk file whose available release is not the one observed, or an
     `oda-data` other than the observed one, refuses the run before the compute.
@@ -249,7 +248,7 @@ def fetch_imputed_multilateral_sectors(
         )
 
     with (directory / "imputed_multilateral_sectors.parquet").open("wb") as handle:
-        data.rename(columns=_LANDING_COLUMNS).to_parquet(handle, index=False)
+        data.to_parquet(handle, index=False)
 
     return FetchedRelease(
         release_dates=release_dates,
@@ -280,6 +279,7 @@ one_imputed_multilateral_sectors_raw_tables = build_raw_table_assets(
             asset="one_imputed_multilateral_sectors_raw_table",
             file_stem="imputed_multilateral_sectors",
             table="raw_imputed_multilateral_sectors",
+            renames=_COLUMN_RENAMES,
         )
     ],
     release_names=("crs", "multisystem"),

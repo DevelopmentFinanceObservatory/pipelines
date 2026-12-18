@@ -9,7 +9,7 @@
 -- all); map its purpose_code the same way, to CRS purpose code 998,
 -- "Unallocated/unspecified" (dcid:CRSPurposeCode998). Its share of that
 -- channel-year's core contribution is also reported as a coverage figure in the
--- raw table asset's materialization metadata. A null anywhere else is malformed
+-- landing asset's materialization metadata. A null anywhere else is malformed
 -- upstream data and stays null, so the not_null tests fail on it.
 -- value is rounded only after it is summed, to preserve accuracy.
 select

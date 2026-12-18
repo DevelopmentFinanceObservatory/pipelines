@@ -1,6 +1,7 @@
 from datetime import date
 from http import HTTPStatus
 from pathlib import Path
+from typing import Literal
 from unittest.mock import patch
 
 import oda_reader
@@ -142,10 +143,10 @@ OBSERVED_FILE = _dac1_file(1.5)
 OTHER_FILE = _dac1_file(9.5)
 
 
-def test_fetch_bulk_file_lands_a_dac_file_under_its_published_names(
+def test_fetch_bulk_file_lands_a_dac_file_as_oda_reader_converts_it(
     landing_directory: UPath, oecd_hosts: OecdHosts
 ) -> None:
-    """Test a DAC file keeps the published names and 64-bit codes, is dated by its
+    """Test a DAC file is landed under oda_reader's column names, is dated by its
     Last-Modified date, and leaves nothing in oda_reader's shared cache"""
     oecd_hosts.publish(DAC1_URL, BulkFile(OBSERVED_FILE, VERSION))
     file_path = landing_directory / "dac1.parquet"
@@ -158,23 +159,21 @@ def test_fetch_bulk_file_lands_a_dac_file_under_its_published_names(
         landed = pq.read_table(handle)
     assert landed.to_pylist() == [
         {
-            "DONOR": 4,
-            "Donor": "France",
-            "PART": 1,
-            "Part": "Part I",
-            "AIDTYPE": 1010,
-            "Aid type": "ODA",
-            "FLOWS": 1140,
-            "Fund flows": "Net",
-            "AMOUNTTYPE": "A",
-            "Amount type": "Current",
-            "Year": 2024,
-            "Value": 1.5,
-            "Flags": None,
+            "donor_code": 4,
+            "donor_name": "France",
+            "part_code": 1,
+            "part_name": "Part I",
+            "aidtype_code": 1010,
+            "aid_type": "ODA",
+            "flows_code": 1140,
+            "fund_flows": "Net",
+            "amounttype_code": "A",
+            "amount_type": "Current",
+            "year": 2024,
+            "value": 1.5,
+            "flags": None,
         }
     ]
-    codes = ("DONOR", "PART", "AIDTYPE", "FLOWS", "Year")
-    assert {str(landed.schema.field(name).type) for name in codes} == {"int64"}
     assert release_dates == {"source": date(2026, 7, 7)}
     assert metadata == {"version": VERSION}
     assert oda_reader.cache_info() == []
@@ -282,7 +281,7 @@ def test_fetch_bulk_file_lands_the_mirror_copy_of_the_release_observed(
         UPath(file_path), dataset="dac1", observed_version=VERSION
     )
 
-    assert pq.read_table(file_path).column("Value").to_pylist() == [1.5]
+    assert pq.read_table(file_path).column("value").to_pylist() == [1.5]
     assert release_dates == {"source": date(2026, 7, 7)}
 
 
@@ -317,28 +316,42 @@ def test_fetch_bulk_file_refuses_a_file_it_cannot_date(
 
 
 OECD_TESTS = Path(__file__).parents[1] / "defs" / "oecd"
-DONOR_AND_PART_COLUMNS = {"donor_code", "donor_name", "part_code", "part_name"}
-RECIPIENT_COLUMNS = {"recipient_code", "recipient_name"}
+DAC2_COLUMNS = {"recipient_code", "donor_code", "part_code", "AIDTYPE", "DATATYPE"}
 
 
 @pytest.mark.parametrize(
-    ("dataset", "renamed"),
+    ("dataset", "code_columns"),
     [
-        ("dac1", DONOR_AND_PART_COLUMNS),
-        ("dac2a", DONOR_AND_PART_COLUMNS | RECIPIENT_COLUMNS),
-        ("dac2b", DONOR_AND_PART_COLUMNS | RECIPIENT_COLUMNS),
+        ("dac1", {"donor_code", "AIDTYPE", "FLOWS", "AMOUNTTYPE"}),
+        ("dac2a", DAC2_COLUMNS),
+        ("dac2b", DAC2_COLUMNS),
     ],
 )
-def test_dac_column_renames_give_case_colliding_columns_distinct_names(
-    dataset: str, renamed: set[str], tmp_path: Path
+def test_dac_column_renames_load_both_landing_formats_into_the_same_columns(
+    dataset: Literal["dac1", "dac2a", "dac2b"],
+    code_columns: set[str],
+    tmp_path: Path,
+    oecd_hosts: OecdHosts,
 ) -> None:
-    """Test each case-colliding column pair of a published DAC file loads under
-    distinct names"""
-    path = OECD_TESTS / dataset / "fixtures" / "data.parquet"
+    """Test a file as oda_reader converts it loads the rows a file landed under the
+    published names does, in the columns staging reads"""
+    published = OECD_TESTS / dataset / "fixtures" / "data.parquet"
+    url = f"{FILE_HOST}{dataset}.zip"
+    csv = pq.read_table(published).to_pandas().to_csv(sep="|", index=False)
+    oecd_hosts.publish(url, BulkFile(zipped_csv(csv), VERSION), dataset=dataset)
+    converted = tmp_path / "converted.parquet"
+    fetch_bulk_file(UPath(converted), dataset=dataset, observed_version=VERSION)
     warehouse = DuckDBWarehouseResource(database=str(tmp_path / "database.duckdb"))
 
-    warehouse.load_parquet(
-        path=str(path), schema="oecd", table=dataset, renames=DAC_COLUMN_RENAMES
-    )
+    for table, path in (("published", published), ("converted", converted)):
+        warehouse.load_parquet(
+            path=str(path), schema="oecd", table=table, renames=DAC_COLUMN_RENAMES
+        )
 
-    assert renamed <= set(warehouse.get_rows(f"oecd.{dataset}")[0])
+    columns = [*sorted(code_columns), "Year", "Value"]
+    loaded, expected = (
+        [[row[column] for column in columns] for row in warehouse.get_rows(table)]
+        for table in ("oecd.converted", "oecd.published")
+    )
+    assert loaded == expected
+    assert loaded
