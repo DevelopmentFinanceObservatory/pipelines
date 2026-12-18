@@ -1,11 +1,8 @@
 import json
-from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 import dagster as dg
-from oda_reader import bulk_download_dac2a
-from oda_reader.dac2a import DAC2A_BULK_LABEL
 from oda_reader.download.download_tools import DAC2A_FLOW_URL
 from upath import UPath
 
@@ -22,7 +19,6 @@ from tests.helpers import exported_directory, warehouse_with_tables
 DAC2A_TEST_URL = "https://webfs-dcd.oecd.org/data/dac2a/DAC2a.parquet"
 
 VERSION = "0x8DEDC2882EAC20B"
-SOURCE_RELEASE_DATE = date(2026, 7, 7)
 
 
 def test_dac2a_source_observes_the_dac2a_bulk_file() -> None:
@@ -55,32 +51,16 @@ OBSERVATION = Observation(
 )
 
 
-def test_fetch_dac2a_dates_the_release_from_the_url(tmp_path: Path) -> None:
-    """Test the landing asset fetches the DAC2a bulk file its source observed and dates
-    the release from its URL"""
-    with (
-        patch(
-            "dfo_pipelines.defs.oecd.dac2a.assets.fetch_bulk_file", autospec=True
-        ) as fetch,
-        patch(
-            "dfo_pipelines.defs.oecd.dac2a.assets.fetch_bulk_file_release_date",
-            return_value=SOURCE_RELEASE_DATE,
-        ) as dating,
-    ):
+def test_fetch_dac2a_fetches_the_release_observed(tmp_path: Path) -> None:
+    """Test the landing asset fetches the DAC2a release its source observed"""
+    with patch(
+        "dfo_pipelines.defs.oecd.dac2a.assets.fetch_bulk_file", autospec=True
+    ) as fetch:
         fetch_dac2a(UPath(tmp_path), OBSERVATION)
-        arguments = dict(fetch.call_args.kwargs)
-        assert arguments.pop("release_date")(DAC2A_TEST_URL) == SOURCE_RELEASE_DATE
 
-    dating.assert_called_once_with(DAC2A_TEST_URL)
-    assert arguments == {
-        "dataset": "dac2a",
-        "flow_url": DAC2A_FLOW_URL,
-        "label": DAC2A_BULK_LABEL,
-        "observed_url": DAC2A_TEST_URL,
-        "observed_version": VERSION,
-        "download": bulk_download_dac2a,
-        "downloaded_name": "table2a_data.parquet",
-    }
+    fetch.assert_called_once_with(
+        UPath(tmp_path) / "dac2a.parquet", dataset="dac2a", observed_version=VERSION
+    )
 
 
 FLOW_STATVAR = (

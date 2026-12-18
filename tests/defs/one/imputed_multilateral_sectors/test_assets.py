@@ -51,6 +51,8 @@ def _observation(*, oda_data_version: str | None = None) -> Observation:
             "crs_version": CRS_VERSION,
             "multisystem_url": MULTI_TEST_URL,
             "multisystem_version": MULTI_VERSION,
+            "crs_release_date": "2026-08-01",
+            "multisystem_release_date": "2026-07-15",
             "oda_data_version": oda_data_version or installed_version("oda-data"),
         },
     )
@@ -107,6 +109,7 @@ class _Releases(NamedTuple):
     """What oda_reader reports and delivers, for a test to change"""
 
     labels: dict[str, str | None]
+    available: dict[str, str]
     delivered: dict[str, str]
     lease: MagicMock
 
@@ -120,9 +123,10 @@ def _write_table(path: Path, *, table: Literal["crs", "multisystem"]) -> None:
 
 @pytest.fixture(autouse=True)
 def releases(tmp_path_factory: pytest.TempPathFactory):
-    """Both releases labelled with a date and delivered as observed"""
+    """Both releases labelled with a date, and available and delivered as observed"""
     directory = tmp_path_factory.mktemp("oda_reader")
-    delivered = {"crs": CRS_VERSION, "multisystem": MULTI_VERSION}
+    available = {"crs": CRS_VERSION, "multisystem": MULTI_VERSION}
+    delivered = dict(available)
 
     def deliver(dataset: Literal["crs", "multisystem"], **_: object) -> TableLease:
         path = directory / f"{dataset}.parquet"
@@ -143,9 +147,16 @@ def releases(tmp_path_factory: pytest.TempPathFactory):
             autospec=True,
             side_effect=lambda dataset, *, refresh: labels[dataset],
         ),
+        patch(
+            f"{OECD_MODULE}.release",
+            autospec=True,
+            side_effect=lambda dataset, **_: available[dataset],
+        ),
         patch("oda_reader.lease", autospec=True, side_effect=deliver) as lease,
     ):
-        yield _Releases(labels=labels, delivered=delivered, lease=lease)
+        yield _Releases(
+            labels=labels, available=available, delivered=delivered, lease=lease
+        )
 
 
 def _bulk_lookup(*, flow_url: str, label: str, bypass_annotation_cache: bool) -> tuple:
@@ -455,7 +466,7 @@ def test_source_data_version_moves_when_a_release_date_alone_changes(
     releases: _Releases, relabelled: str
 ) -> None:
     """Test a label the OECD corrects after replacing the file reruns the landing,
-    which dates the release from the label"""
+    which records the release date observed"""
     observe = one_imputed_multilateral_sectors_source.observe_fn
     assert observe is not None
 
@@ -496,13 +507,6 @@ def test_source_data_version_moves_when_the_oda_data_version_alone_changes() -> 
     assert baseline.data_version != changed.data_version
 
 
-def _bulk_versions_as_observed():
-    """Stand in for resolve_bulk_versions, returning the releases observed"""
-    return _patched_bulk_versions(
-        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
-    )
-
-
 @pytest.mark.parametrize(
     ("column", "value", "message"),
     [
@@ -521,7 +525,6 @@ def test_fetch_imputed_multilateral_sectors_refuses_rows_in_another_unit(
     frame = pd.DataFrame([QUALITY_ROWS[0], {**QUALITY_ROWS[1], column: value}])
 
     with (
-        _bulk_versions_as_observed(),
         patch.object(Context, "records", autospec=True, return_value=frame),
         pytest.raises(ValueError, match=message),
     ):
@@ -531,15 +534,17 @@ def test_fetch_imputed_multilateral_sectors_refuses_rows_in_another_unit(
 
 
 def test_fetch_imputed_multilateral_sectors_writes_the_rows_oda_data_computes(
-    landing_directory: UPath,
+    landing_directory: UPath, releases: _Releases
 ) -> None:
-    """Test oda_data's own computation on small bulk files is landed and described
+    """Test oda_data's own computation on small bulk files is landed and described,
+    under the landing's column names and the release dates observed
 
     IFC reports only other official flows, so a share basis of ODA alone would leave
     its contribution unallocated.
     """
-    with _bulk_versions_as_observed():
-        fetched = fetch_imputed_multilateral_sectors(landing_directory, _observation())
+    releases.labels.update(crs="v20261218", multisystem="v20261218")
+
+    fetched = fetch_imputed_multilateral_sectors(landing_directory, _observation())
 
     with (landing_directory / "imputed_multilateral_sectors.parquet").open(
         "rb"
@@ -547,12 +552,12 @@ def test_fetch_imputed_multilateral_sectors_writes_the_rows_oda_data_computes(
         written = pd.read_parquet(handle)
     columns = [
         "year",
-        "provider",
-        "channel",
-        "recipient",
-        "sector",
+        "donor_code",
+        "channel_code",
+        "recipient_code",
+        "purpose_code",
         "allocation_status",
-        "share_channel",
+        "share_channel_code",
         "value",
     ]
     rows = written[columns].astype(object).where(written[columns].notna(), None)
@@ -581,52 +586,40 @@ def test_fetch_imputed_multilateral_sectors_writes_nothing_when_a_file_delivered
     release observed, as when oda_reader's mirror delivers an older copy"""
     releases.delivered[dataset] = OTHER_VERSION
 
-    with (
-        _bulk_versions_as_observed(),
-        pytest.raises(ReleaseMismatchError, match=OTHER_VERSION),
-    ):
+    with pytest.raises(ReleaseMismatchError, match=OTHER_VERSION):
         fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
 
     assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize("undated", ["crs", "multisystem"])
-def test_fetch_imputed_multilateral_sectors_does_not_compute_when_a_label_carries_no_date(
+def test_fetch_imputed_multilateral_sectors_does_not_compute_when_the_observation_has_no_release_date(
     tmp_path: Path, releases: _Releases, undated: str
 ) -> None:
-    """Test a release that cannot be dated refuses before computing"""
-    releases.labels[undated] = None
+    """Test a release the observation did not date refuses before computing"""
+    observation = _observation()
+    metadata = dict(observation.metadata)
+    del metadata[f"{undated}_release_date"]
 
-    with (
-        _bulk_versions_as_observed(),
-        pytest.raises(ValueError, match=f"{undated!r} carries no release id"),
-    ):
-        fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
+    with pytest.raises(ValueError, match=f"records no {undated}_release_date"):
+        fetch_imputed_multilateral_sectors(
+            UPath(tmp_path), Observation(data_version="v1", metadata=metadata)
+        )
 
     releases.lease.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "crs_release",
-    [
-        (CRS_TEST_URL, OTHER_VERSION),
-        ("https://webfs-dcd.oecd.org/data/dac_crs/CRS-2.parquet", CRS_VERSION),
-    ],
-    ids=["version", "url"],
-)
-def test_fetch_imputed_multilateral_sectors_refuses_a_release_that_moved_before_the_compute(
-    tmp_path: Path, releases: _Releases, crs_release: tuple[str, str]
+@pytest.mark.parametrize("republished", ["crs", "multisystem"])
+def test_fetch_imputed_multilateral_sectors_does_not_compute_when_another_release_is_available(
+    tmp_path: Path, releases: _Releases, republished: str
 ) -> None:
-    """Test a CRS bulk file republished, or moved to another URL under the same
-    token, since the observation refuses before computing"""
-    with (
-        _patched_bulk_versions((crs_release, (MULTI_TEST_URL, MULTI_VERSION))),
-        pytest.raises(ValueError, match="after it was observed: observe it again"),
-    ):
+    """Test a bulk file republished since the observation refuses before computing"""
+    releases.available[republished] = OTHER_VERSION
+
+    with pytest.raises(ValueError, match=f"{republished!r} release available"):
         fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
 
     releases.lease.assert_not_called()
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_fetch_imputed_multilateral_sectors_does_not_compute_when_oda_data_differs_from_the_observed(

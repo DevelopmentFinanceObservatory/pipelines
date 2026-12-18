@@ -1,10 +1,12 @@
+import io
 import json
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 import dagster as dg
-from oda_reader import bulk_download_crs
+import pyarrow as pa
+import pyarrow.parquet as pq
 from oda_reader.download.download_tools import CRS_FLOW_URL
 from upath import UPath
 
@@ -13,12 +15,12 @@ from dfo_pipelines.defs.oecd.dac_crs.assets import (
     oecd_dac_crs_dc_export,
     oecd_dac_crs_source,
 )
-from dfo_pipelines.extraction.oecd import CRS_BULK_LABEL
 from dfo_pipelines.orchestration.landing import Observation
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
 from tests.helpers import exported_directory, warehouse_with_tables
+from tests.oecd_hosts import BulkFile, OecdHosts
 
-# Stand-in for the resolved bulk-download URL: never fetched, the lookup is mocked.
+# Stand-in for the resolved bulk-download URL.
 CRS_TEST_URL = "https://webfs-dcd.oecd.org/data/dac_crs/CRS.parquet"
 
 SOURCE_VERSION = "0x8DF2533665E7CB7"
@@ -59,37 +61,27 @@ def test_dac_crs_source_observes_the_crs_bulk_file() -> None:
     }
 
 
-def test_fetch_dac_crs_dates_the_release_from_the_label(tmp_path: Path) -> None:
-    """Test the landing asset fetches the CRS bulk file its source observed and dates
-    the release from its annotation label"""
+def test_fetch_dac_crs_lands_the_file_and_release_date_observed(
+    landing_directory: UPath, oecd_hosts: OecdHosts
+) -> None:
+    """Test the CRS file is landed byte for byte, under the release date observed when
+    the OECD has corrected the label since"""
+    buffer = io.BytesIO()
+    pq.write_table(pa.table({"donor_code": [4]}), buffer)
+    oecd_hosts.publish(
+        CRS_TEST_URL, BulkFile(buffer.getvalue(), SOURCE_VERSION), dataset="crs"
+    )
+    oecd_hosts.label_release = "v20260805"
     observation = Observation(
         data_version="v1",
-        metadata={"dagster/uri": CRS_TEST_URL, "version": SOURCE_VERSION},
+        metadata={"version": SOURCE_VERSION, "release_date": "2026-08-01"},
     )
-    with (
-        patch(
-            "dfo_pipelines.defs.oecd.dac_crs.assets.fetch_bulk_file", autospec=True
-        ) as fetch,
-        patch(
-            "dfo_pipelines.extraction.oecd.label_release",
-            autospec=True,
-            return_value="v20260801",
-        ) as label_release,
-    ):
-        fetch_dac_crs(UPath(tmp_path), observation)
-        arguments = dict(fetch.call_args.kwargs)
-        assert arguments.pop("release_date")(CRS_TEST_URL) == SOURCE_RELEASE_DATE
 
-    label_release.assert_called_once_with("crs", refresh=True)
-    assert arguments == {
-        "dataset": "crs",
-        "flow_url": CRS_FLOW_URL,
-        "label": CRS_BULK_LABEL,
-        "observed_url": CRS_TEST_URL,
-        "observed_version": SOURCE_VERSION,
-        "download": bulk_download_crs,
-        "downloaded_name": "CRS.parquet",
-    }
+    release_dates, metadata = fetch_dac_crs(landing_directory, observation)
+
+    assert (landing_directory / "dac_crs.parquet").read_bytes() == buffer.getvalue()
+    assert release_dates == {"source": SOURCE_RELEASE_DATE}
+    assert metadata == {"version": SOURCE_VERSION}
 
 
 COMMITMENT_STATVAR = "dcid:Amount_FinancialObligation_Commitment_CRSTypeOfFlow10_CRSPurposeCode11110_Nominal"

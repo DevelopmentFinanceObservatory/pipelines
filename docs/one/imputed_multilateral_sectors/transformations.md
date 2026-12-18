@@ -25,12 +25,13 @@ pipeline reruns when any of them changes, and the observation fails when a label
 
 `one_imputed_multilateral_sectors_landing` reads the rows of `oda-data`'s `one.crs.imputed_multilateral_oda`
 indicator through an `oda_data.Context` whose `releases` pin the CRS and Members' Total Use to the observed
-tokens. Before that compute, the run stops when either bulk file's URL or token differs from the observed one,
-when either label carries no release date, or when the installed `oda-data` is not the version observed. The
-context then compares the token `oda_reader` recorded for each file it delivered with the pinned one, because
-`oda_reader` can deliver an older copy from its mirror when the OECD refuses a download. A file of another
-release raises `ReleaseMismatchError` before `oda-data` reads it, and the run writes no parquet file and no
-metadata. A copy already in `oda_reader`'s cache is read only when it carries the pinned token.
+tokens. Before that compute, the run stops when the release of either bulk file available for download does not
+carry the observed token, when the observation records no release date, or when the installed `oda-data` is not
+the version observed. `oda_reader` delivers a copy from its mirror when the OECD refuses a download, and the
+run accepts that copy when it carries the observed token. The context compares the token of each file delivered
+with the pinned one. A file of another release raises `ReleaseMismatchError` before `oda-data` reads it, and
+the run writes no parquet file and no metadata. A copy already in `oda_reader`'s cache is read only when it
+carries the pinned token. The release dates recorded with the data are the ones observed.
 
 ## Mark the partial year
 
@@ -86,14 +87,14 @@ the same `allocation_status` and together summing to the contribution:
 - `proxy`: a reviewed proxy channel's shares stand in for the channel's own; for example, the Multilateral
   Debt Relief Initiative uses IDA's shares. A fixed purpose code carries no recipient of its own, so a
   fixed-purpose proxy row, for example UN peacekeeping core contributions under purpose code 15230, carries
-  a null `recipient` instead.
+  a null `recipient_code` instead.
 - `unallocated`: no usable share exists, at any age, from the channel itself or a reviewed proxy; both
-  `recipient` and `sector` are null.
+  `recipient_code` and `purpose_code` are null.
 
 `stg_imputed_multilateral_sectors.sql` keeps rows for all four allocation statuses, so a provider's total
-across this dataset always equals its Members' Total Use core contributions. A null `recipient`, from a
+across this dataset always equals its Members' Total Use core contributions. A null `recipient_code`, from a
 fixed-purpose proxy row or an `unallocated` row, is published against DAC recipient code 9998, "Bilateral,
-unallocated/unspecified"; an `unallocated` row's null `sector` is published against CRS purpose code
+unallocated/unspecified"; an `unallocated` row's null `purpose_code` is published against CRS purpose code
 998, "Unallocated/unspecified". The `unallocated` share of that year's total core money, reported in
 `one_imputed_multilateral_sectors_landing`'s materialization metadata under
 `unallocated_value_share_by_year`, is a coverage figure over the published values.

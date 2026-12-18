@@ -1,4 +1,3 @@
-from collections.abc import Mapping
 from importlib.metadata import version as installed_version
 
 import dagster as dg
@@ -20,7 +19,9 @@ from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.extraction.oecd import (
     CRS_BULK_LABEL,
     fetch_label_release_date,
+    observed_release_date,
     resolve_bulk_file,
+    verify_release_available,
 )
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
 from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
@@ -31,7 +32,14 @@ INDICATOR = "one.crs.imputed_multilateral_oda"
 BASIS = "gross_disbursement"
 CURRENCY = "USD"
 
-_SOURCE_LABELS = {"crs": "CRS", "multisystem": "Members' Total Use"}
+# The landing file's name for each column oda_data names otherwise.
+_LANDING_COLUMNS = {
+    "provider": "donor_code",
+    "recipient": "recipient_code",
+    "channel": "channel_code",
+    "sector": "purpose_code",
+    "share_channel": "share_channel_code",
+}
 
 # A window's money concentrated at or above this share in a single purpose
 # code is counted by _flagged_concentration_count.
@@ -58,31 +66,6 @@ def resolve_bulk_versions() -> tuple[tuple[str, str], tuple[str, str]]:
         flow_url=MULTI_FLOW_URL, label=MULTISYSTEM_BULK_LABEL
     )
     return (crs_url, crs_version), (multi_url, multi_version)
-
-
-def verify_releases_unmoved(
-    *,
-    observed: Mapping[str, tuple[str, str]],
-    resolved: Mapping[str, tuple[str, str]],
-) -> None:
-    """Refuse when a source's bulk file URL or version differs from the observed one
-
-    Args:
-        observed: `{"crs": ..., "multisystem": ...}` (URL, version) pairs the
-            source observed.
-        resolved: The same pairs, from `resolve_bulk_versions()`.
-
-    Raises:
-        ValueError: If a source's pair differs from the observed one.
-    """
-    for name, label in _SOURCE_LABELS.items():
-        observed_url, observed_version = observed[name]
-        url, version = resolved[name]
-        if (url, version) != (observed_url, observed_version):
-            raise ValueError(
-                f"{label} release moved from {observed_url} at {observed_version} "
-                f"to {url} at {version} after it was observed: observe it again"
-            )
 
 
 def _allocation_status_shares(result: pd.DataFrame) -> dict[str, dg.MetadataValue]:
@@ -174,7 +157,7 @@ def one_imputed_multilateral_sectors_source() -> dg.ObserveResult:
     pipeline needs to rerun whenever either source publishes or `oda_data`
     itself is upgraded. The release dates are part of the data version because
     the OECD can correct a label after it replaces the file, and the landing
-    reads its release dates from the labels.
+    records the release dates observed.
     """
     (crs_url, crs_version), (multi_url, multi_version) = resolve_bulk_versions()
     crs_release_date = fetch_label_release_date("crs").isoformat()
@@ -221,13 +204,14 @@ def fetch_imputed_multilateral_sectors(
     `allocation_status` records whether a row's purpose shares came from the
     channel's own current-window CRS spending (`imputed`), a stale window
     (`stale_share`), a reviewed proxy channel (`proxy`), or could not be
-    allocated at all (`unallocated`, with `recipient` and `sector` null).
+    allocated at all (`unallocated`, with `recipient` and `sector` null). The
+    landing file names the code columns as `_LANDING_COLUMNS` gives them.
 
-    A bulk file that moved since the observation, or an `oda-data` other than
-    the observed one, refuses the run before the compute. The context pins both
-    tables to the releases observed, so `oda_data` raises `ReleaseMismatchError`
-    before it reads a file of another release, such as an older copy from
-    `oda_reader`'s mirror.
+    A bulk file whose available release is not the one observed, or an
+    `oda-data` other than the observed one, refuses the run before the compute.
+    The context pins both tables to the releases observed, so `oda_data` raises
+    `ReleaseMismatchError` before it reads a file of another release, such as
+    an older copy from `oda_reader`'s mirror.
     """
     oda_data_version = installed_version("oda-data")
     if oda_data_version != observation.metadata["oda_data_version"]:
@@ -236,27 +220,19 @@ def fetch_imputed_multilateral_sectors(
             f"{observation.metadata['oda_data_version']} was observed: observe "
             "one_imputed_multilateral_sectors_source again"
         )
-    observed = {
-        "crs": (observation.metadata["crs_url"], observation.metadata["crs_version"]),
-        "multisystem": (
-            observation.metadata["multisystem_url"],
-            observation.metadata["multisystem_version"],
+    release_dates = {
+        "crs": observed_release_date(observation.metadata, key="crs_release_date"),
+        "multisystem": observed_release_date(
+            observation.metadata, key="multisystem_release_date"
         ),
     }
-    # Read the dates before the version check, which then refuses a date that
-    # belongs to a release published since the observation.
-    release_dates = {
-        "crs": fetch_label_release_date("crs"),
-        "multisystem": fetch_label_release_date("multisystem"),
-    }
-    crs, multisystem = resolve_bulk_versions()
-    verify_releases_unmoved(
-        observed=observed,
-        resolved={"crs": crs, "multisystem": multisystem},
-    )
+    crs_version = observation.metadata["crs_version"]
+    multisystem_version = observation.metadata["multisystem_version"]
+    verify_release_available("crs", observed_version=crs_version)
+    verify_release_available("multisystem", observed_version=multisystem_version)
 
     with oda.Context(
-        releases={table: version for table, (_, version) in observed.items()}
+        releases={"crs": crs_version, "multisystem": multisystem_version}
     ) as context:
         data = context.records(INDICATOR, basis=BASIS, unit=oda.current(CURRENCY))
 
@@ -273,13 +249,13 @@ def fetch_imputed_multilateral_sectors(
         )
 
     with (directory / "imputed_multilateral_sectors.parquet").open("wb") as handle:
-        data.to_parquet(handle, index=False)
+        data.rename(columns=_LANDING_COLUMNS).to_parquet(handle, index=False)
 
     return FetchedRelease(
         release_dates=release_dates,
         metadata={
-            "crs_version": observation.metadata["crs_version"],
-            "multisystem_version": observation.metadata["multisystem_version"],
+            "crs_version": crs_version,
+            "multisystem_version": multisystem_version,
             "package_version": oda_data_version,
             **build_quality_metadata(data),
         },

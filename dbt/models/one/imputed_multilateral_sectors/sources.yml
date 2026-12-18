@@ -19,30 +19,30 @@ sources:
               name: required_columns_present
               arguments:
                 column_list:
-                  - provider
-                  - recipient
-                  - channel
-                  - sector
+                  - donor_code
+                  - recipient_code
+                  - channel_code
+                  - purpose_code
                   - year
                   - value
                   - allocation_status
         columns:
-          - name: provider
+          - name: donor_code
             data_type: varchar
             description: DAC code of the provider whose core contributions are attributed
-          - name: recipient
+          - name: recipient_code
             data_type: varchar
             description: >
               DAC code of the recipient the spending reached. Null when
               allocation_status is unallocated, or for a fixed_purpose proxy row
               (a fixed purpose code carries no recipient of its own); staging maps
               the null to DAC code 9998, "Bilateral, unallocated/unspecified".
-          - name: channel
+          - name: channel_code
             data_type: varchar
             description: >
               DAC code of the multilateral channel the spending passed through,
               dropped by int_imputed_multilateral_sectors_aggregated.
-          - name: sector
+          - name: purpose_code
             data_type: varchar
             description: >
               DAC sector/purpose code the spending was imputed against. Null when
@@ -70,11 +70,11 @@ sources:
               - accepted_values:
                   arguments:
                     values: [imputed, stale_share, proxy, unallocated]
-          - name: share_channel
+          - name: share_channel_code
             data_type: bigint
             description: >
               DAC code of the channel whose shares produced this row: the row's own
-              channel for imputed/stale_share rows, the proxy channel for a
+              channel_code for imputed/stale_share rows, the proxy channel for a
               parent_fund proxy row, or null for a fixed_purpose proxy row or an
               unallocated row.
           - name: share_years
@@ -82,7 +82,7 @@ sources:
             description: >
               The "YYYY-YYYY" window of years the shares were computed over. Null
               for a fixed_purpose proxy row or an unallocated row, the same rows
-              with a null share_channel.
+              with a null share_channel_code.
       - name: raw_landing_metadata
         description: >
           One row containing metadata about the data currently loaded into the raw
