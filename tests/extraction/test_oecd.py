@@ -1,20 +1,24 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
-from unittest.mock import ANY, Mock, call, patch
+from typing import Literal
+from unittest.mock import ANY, Mock, patch
 
 import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from oda_reader import BulkFileInfo
 from upath import UPath
 
 from dfo_pipelines.extraction.oecd import (
     DAC_COLUMN_RENAMES,
     fetch_bulk_file,
     fetch_bulk_file_release_date,
+    fetch_label_release_date,
     parse_release_date,
     resolve_bulk_file,
+    verify_delivered_release,
 )
 from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
 
@@ -37,32 +41,62 @@ def _release_date_response(headers: dict[str, str], status_code: int = 206):
     )
 
 
-def test_parse_release_date_reads_the_date_from_the_version_token() -> None:
-    """Test the publication date is read out of a vYYYYMMDD token"""
+def test_parse_release_date_reads_the_date_from_the_release_id() -> None:
+    """Test the publication date is read out of a vYYYYMMDD release id"""
     assert parse_release_date("v20260801", label="CRS") == date(2026, 8, 1)
 
 
-def test_parse_release_date_reads_the_date_from_a_same_day_republish_token() -> None:
-    """Test a vYYYYMMDD-N same-day republish token resolves to the bare date
+def test_parse_release_date_reads_the_date_from_a_same_day_republish_id() -> None:
+    """Test a vYYYYMMDD-N same-day republish id resolves to the bare date
 
     oda_reader appends a within-day sequence number when OECD republishes a
     bulk file twice in the same day; it carries no date information of its
-    own, so it must resolve to the same date as the bare token.
+    own, so it must resolve to the same date as the bare id.
     """
     assert parse_release_date("v20260801-1", label="CRS") == date(2026, 8, 1)
 
 
 @pytest.mark.parametrize(
-    "version",
+    "release_id",
     ["20260801", "v2026080", "vYYYYMMDD", "v20260801\n"],
     ids=["no prefix", "wrong length", "not digits", "trailing newline"],
 )
-def test_parse_release_date_raises_when_the_token_carries_no_date(
-    version: str,
+def test_parse_release_date_raises_when_the_release_id_carries_no_date(
+    release_id: str,
 ) -> None:
-    """Test a changed token format fails rather than recording a wrong release date"""
-    with pytest.raises(ValueError, match="CRS version token carries no release date"):
-        parse_release_date(version, label="CRS")
+    """Test a changed release id format fails rather than recording a wrong release date"""
+    with pytest.raises(ValueError, match="CRS release id carries no release date"):
+        parse_release_date(release_id, label="CRS")
+
+
+def _label_release(release_id: str | None):
+    """Patch the annotation label lookup oda_reader makes"""
+    return patch(
+        "dfo_pipelines.extraction.oecd.label_release",
+        autospec=True,
+        return_value=release_id,
+    )
+
+
+def test_fetch_label_release_date_reads_the_label_bypassing_the_cache() -> None:
+    """Test the release date comes from the annotation label, read past oda_reader's
+    annotation cache"""
+    with _label_release("v20260801-1") as lookup:
+        assert fetch_label_release_date("crs") == date(2026, 8, 1)
+
+    lookup.assert_called_once_with("crs", refresh=True)
+
+
+@pytest.mark.parametrize("release_id", [None, "0x8DF2533665E7CB7"])
+def test_fetch_label_release_date_raises_when_the_label_carries_no_date(
+    release_id: str | None,
+) -> None:
+    """Test a label with no dated release id refuses rather than guessing"""
+    with (
+        _label_release(release_id),
+        pytest.raises(ValueError, match="carries no release"),
+    ):
+        fetch_label_release_date("crs")
 
 
 def test_fetch_bulk_file_release_date_reads_the_last_modified_date() -> None:
@@ -129,9 +163,57 @@ def test_resolve_bulk_file_raises_without_a_version() -> None:
 LABEL = "Example full dataset"
 DOWNLOADED_NAME = "example_data.parquet"
 
-VERSION = "v20260801"
+DATASET = "dac1"
+
+VERSION = "0x8DF2533665E7CB7"
+OTHER_VERSION = "0x8DEDC2882EAC20B"
 
 RELEASE_DATE = date(2026, 7, 7)
+
+
+def _cached_file(
+    release: str | None,
+    *,
+    dataset: str = DATASET,
+    downloaded: datetime = datetime(2026, 12, 18, tzinfo=UTC),
+    source: Literal["download", "mirror"] = "download",
+) -> BulkFileInfo:
+    """A file in oda_reader's raw cache"""
+    return BulkFileInfo(
+        dataset=dataset,
+        release=release,
+        label_release=None,
+        downloaded=downloaded,
+        size_bytes=1,
+        derived_bytes=0,
+        stale=False,
+        path=Path(DOWNLOADED_NAME),
+        source=source,
+    )
+
+
+def _raw_cache(*files: BulkFileInfo):
+    """Patch the listing of oda_reader's raw cache"""
+    return patch(
+        "dfo_pipelines.extraction.oecd.cache_info",
+        autospec=True,
+        return_value=list(files),
+    )
+
+
+def test_verify_delivered_release_reads_the_newest_file_of_the_dataset() -> None:
+    """Test an older file of the dataset, kept after its URL moved, and a newer file of
+    another dataset are both ignored"""
+    older = _cached_file(OTHER_VERSION, downloaded=datetime(2026, 10, 6, tzinfo=UTC))
+    newest = _cached_file(VERSION)
+    other_dataset = _cached_file(
+        OTHER_VERSION, dataset="crs", downloaded=datetime(2026, 12, 19, tzinfo=UTC)
+    )
+
+    with _raw_cache(older, newest, other_dataset):
+        verify_delivered_release(DATASET, observed_version=VERSION)
+        with pytest.raises(ValueError, match="is another release"):
+            verify_delivered_release(DATASET, observed_version=OTHER_VERSION)
 
 
 def write_download(save_to_path: str, use_raw_cache: bool) -> None:
@@ -142,6 +224,7 @@ def write_download(save_to_path: str, use_raw_cache: bool) -> None:
 def build_fetch(*, download: Mock, release_date: Mock):
     return partial(
         fetch_bulk_file,
+        dataset=DATASET,
         flow_url=FLOW_URL,
         label=LABEL,
         observed_url=BULK_FILE_URL,
@@ -156,21 +239,20 @@ def test_fetch_bulk_file_writes_the_download_as_published(
     landing_directory: UPath,
 ) -> None:
     """Test the download is written to the path unchanged, dated by the
-    release-date lookup, with the version the lookups before and after it agree on"""
+    release-date lookup, with the version observed and delivered"""
     file_path = landing_directory / "data.parquet"
     download = Mock(side_effect=write_download)
     release_date = Mock(return_value=RELEASE_DATE)
     fetch = build_fetch(download=download, release_date=release_date)
 
-    with _version_lookup(VERSION) as lookup:
+    with _version_lookup(VERSION) as lookup, _raw_cache(_cached_file(VERSION)):
         release_dates, metadata = fetch(file_path)
 
-    assert (
-        lookup.call_args_list
-        == [call(flow_url=FLOW_URL, label=LABEL, bypass_annotation_cache=True)] * 2
+    lookup.assert_called_once_with(
+        flow_url=FLOW_URL, label=LABEL, bypass_annotation_cache=True
     )
-    release_date.assert_called_once_with(BULK_FILE_URL, VERSION)
-    download.assert_called_once_with(save_to_path=ANY, use_raw_cache=False)
+    release_date.assert_called_once_with(BULK_FILE_URL)
+    download.assert_called_once_with(save_to_path=ANY, use_raw_cache=True)
     assert [path.name for path in landing_directory.iterdir()] == ["data.parquet"]
     with file_path.open("rb") as handle:
         assert pq.read_table(handle).to_pydict() == {"DONOR": [1, 2, 3]}
@@ -183,7 +265,10 @@ def test_fetch_bulk_file_resolves_the_bulk_file_before_downloading(
 ) -> None:
     """Test the cache-bypassing lookup runs before the download, which re-resolves
     the URL through the cache that lookup refreshes"""
-    with _version_lookup(VERSION) as lookup:
+    with (
+        _version_lookup(VERSION) as lookup,
+        _raw_cache(_cached_file(VERSION)),
+    ):
 
         def download(save_to_path: str, use_raw_cache: bool) -> None:
             lookup.assert_called_once()
@@ -215,7 +300,7 @@ def test_fetch_bulk_file_does_not_download_when_the_release_cannot_be_dated(
 @pytest.mark.parametrize(
     ("url", "version"),
     [
-        (BULK_FILE_URL, "v20260901"),
+        (BULK_FILE_URL, OTHER_VERSION),
         ("https://webfs-dcd.oecd.org/data/dac1/DAC1-2.parquet", VERSION),
     ],
 )
@@ -242,21 +327,27 @@ def test_fetch_bulk_file_refuses_a_bulk_file_that_moved_after_the_observation(
     download.assert_not_called()
 
 
-def test_fetch_bulk_file_refuses_a_bulk_file_that_moved_during_the_download(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("cached", "message"),
+    [
+        ([_cached_file(OTHER_VERSION, source="mirror")], "source: mirror"),
+        ([_cached_file(None)], "is another release"),
+        ([], "records no 'dac1' file"),
+    ],
+    ids=["another release", "no version recorded", "no record"],
+)
+def test_fetch_bulk_file_refuses_a_file_not_known_to_be_the_release_observed(
+    tmp_path: Path, cached: list[BulkFileInfo], message: str
 ) -> None:
-    """Test a bulk file republished during the download is refused and nothing is
-    landed"""
+    """Test a delivered file of another release, or of an unknown one, is refused and
+    nothing is landed, though the OECD still announces the release observed"""
     download = Mock(side_effect=write_download)
     fetch = build_fetch(download=download, release_date=Mock(return_value=RELEASE_DATE))
 
     with (
-        patch(
-            "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
-            autospec=True,
-            side_effect=[(BULK_FILE_URL, VERSION), (BULK_FILE_URL, "v20260901")],
-        ),
-        pytest.raises(ValueError, match="after it was observed: observe it again"),
+        _version_lookup(VERSION),
+        _raw_cache(*cached),
+        pytest.raises(ValueError, match=message),
     ):
         fetch(UPath(tmp_path / "data.parquet"))
 

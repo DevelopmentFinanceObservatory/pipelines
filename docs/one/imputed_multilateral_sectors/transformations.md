@@ -16,20 +16,21 @@ provider code and is not part of this dataset.
 
 The pipeline downloads two OECD bulk releases: the Creditor Reporting System (CRS), which supplies the
 sector mix each multilateral's spending followed, and Members' Total Use of the Multilateral System, which
-supplies each provider's core contributions. Both are read through the `oda-data` package, and both are
-fingerprinted by the `-vYYYYMMDD` republish token the OECD attaches to each bulk file. `resolve_bulk_versions`
-in `src/dfo_pipelines/defs/one/imputed_multilateral_sectors/assets.py` reads both tokens, and
-`one_imputed_multilateral_sectors_source` observes them daily so the pipeline reruns when either changes.
+supplies each provider's core contributions. Both are read through the `oda-data` package. The OECD's file
+host gives each bulk file a version token, its ETag, which changes whenever the file is rewritten.
+`resolve_bulk_versions` in `src/dfo_pipelines/defs/one/imputed_multilateral_sectors/assets.py` reads both
+tokens. The release date of each file comes from the `-vYYYYMMDD` suffix of its label in the OECD's dataflow
+annotations. `one_imputed_multilateral_sectors_source` observes the tokens and the release dates daily, so the
+pipeline reruns when any of them changes, and the observation fails when a label carries no date.
 
 `one_imputed_multilateral_sectors_landing` calls `imputed_multilateral_by_purpose` with `refresh=True`, so
-every materialization re-reads both releases rather than serving a cached copy. `resolve_bulk_versions` is
-called again immediately before and immediately after that compute, and `verify_release_provenance` checks
-the compute's own `result.attrs["provenance"]` against the token the source observed. The run refuses to
-write, leaving no parquet file and no metadata, when `oda-data`'s recorded release disagrees with the
-observed token, when either source's bulk file URL or token differs from the observed one in the lookup
-before or after, or when the installed `oda-data` is not the version observed: `oda-data`
-resolves its own release identity through a 7-day HTTP annotation cache, so it can otherwise report a
-release that no longer matches what was read.
+every materialization reads both releases again rather than `oda-data`'s cached copy. Before that compute, the
+run stops when either bulk file's URL or token differs from the observed one, when either label carries no
+release date, or when the installed `oda-data` is not the version observed. After it,
+`verify_delivered_release` compares the token `oda_reader` recorded for each file it delivered with the
+observed one, because `oda_reader` can deliver an older copy from its mirror when the OECD refuses a download.
+The run writes no parquet file and no metadata when a delivered file is another release or has no record, or
+when the result's `result.attrs["provenance"]` does not record a read of both releases.
 
 ## Mark the partial year
 

@@ -1,13 +1,15 @@
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from importlib.metadata import version as installed_version
 from pathlib import Path
+from typing import NamedTuple
 from unittest.mock import patch
 
 import dagster as dg
 import pandas as pd
 import pytest
 from oda_data.clean_data.schema import ODASchema
+from oda_reader import BulkFileInfo
 from oda_reader.download.download_tools import CRS_FLOW_URL, MULTI_FLOW_URL
 from oda_reader.multisystem import MULTISYSTEM_BULK_LABEL
 from upath import UPath
@@ -37,24 +39,18 @@ DOCS_DIR = Path(__file__).parents[4] / "docs" / "one" / "imputed_multilateral_se
 CRS_TEST_URL = "https://webfs-dcd.oecd.org/data/dac_crs/CRS.parquet"
 MULTI_TEST_URL = "https://webfs-dcd.oecd.org/data/multisystem/MULTISYSTEM.parquet"
 
-CRS_VERSION = "v20260801"
-MULTI_VERSION = "v20260715"
-
-OBSERVED_RELEASES = {
-    "crs": (CRS_TEST_URL, CRS_VERSION),
-    "multisystem": (MULTI_TEST_URL, MULTI_VERSION),
-}
+CRS_VERSION = "0x8DF2533665E7CB7"
+MULTI_VERSION = "0x8DF1A5C0B2D4E66"
+OTHER_VERSION = "0x8DEDC2882EAC20B"
 
 
-def _observation(
-    *, crs_version: str = CRS_VERSION, oda_data_version: str | None = None
-) -> Observation:
+def _observation(*, oda_data_version: str | None = None) -> Observation:
     """The source's observation of the releases, with the installed oda-data by default"""
     return Observation(
         data_version="v1",
         metadata={
             "crs_url": CRS_TEST_URL,
-            "crs_version": crs_version,
+            "crs_version": CRS_VERSION,
             "multisystem_url": MULTI_TEST_URL,
             "multisystem_version": MULTI_VERSION,
             "oda_data_version": oda_data_version or installed_version("oda-data"),
@@ -83,6 +79,53 @@ VALID_PROVENANCE = {
     "package_version": "2.8.1",
     "parameters": {},
 }
+
+
+def _delivered(dataset: str, release: str | None) -> BulkFileInfo:
+    """A file oda_reader's mirror delivered, in its raw cache"""
+    return BulkFileInfo(
+        dataset=dataset,
+        release=release,
+        label_release=None,
+        downloaded=datetime(2026, 12, 18, tzinfo=UTC),
+        size_bytes=1,
+        derived_bytes=0,
+        stale=False,
+        path=Path(f"{dataset}.parquet"),
+        source="mirror",
+    )
+
+
+class _Releases(NamedTuple):
+    """What oda_reader reports, for a test to change"""
+
+    labels: dict[str, str | None]
+    delivered: list[BulkFileInfo]
+
+
+@pytest.fixture(autouse=True)
+def releases():
+    """Both releases labelled with a date and delivered as observed"""
+    releases = _Releases(
+        labels={"crs": "v20260801", "multisystem": "v20260715"},
+        delivered=[
+            _delivered("crs", CRS_VERSION),
+            _delivered("multisystem", MULTI_VERSION),
+        ],
+    )
+    with (
+        patch(
+            f"{OECD_MODULE}.label_release",
+            autospec=True,
+            side_effect=lambda dataset, *, refresh: releases.labels[dataset],
+        ),
+        patch(
+            f"{OECD_MODULE}.cache_info",
+            autospec=True,
+            return_value=releases.delivered,
+        ),
+    ):
+        yield releases
 
 
 def _bulk_lookup(*, flow_url: str, label: str, bypass_annotation_cache: bool) -> tuple:
@@ -134,70 +177,10 @@ def test_resolve_bulk_versions_raises_when_multisystem_version_unavailable() -> 
         resolve_bulk_versions()
 
 
-ETAG_TOKEN = '"5f2a-1b3c"'
-
-
-def test_resolve_bulk_versions_raises_when_the_crs_token_carries_no_date() -> None:
-    """Test an ETag/Last-Modified fallback CRS token refuses before any caller sees it
-
-    oda_reader's get_bulk_file_url_with_version falls back to a non-vYYYYMMDD
-    revalidation token when the OECD annotation label carries no release
-    date; resolve_bulk_versions must catch that itself, rather than letting
-    an unparsable token reach a caller that writes a file before finding
-    out.
-    """
-    with (
-        patch(
-            f"{OECD_MODULE}.get_bulk_file_url_with_version",
-            autospec=True,
-            return_value=(CRS_TEST_URL, ETAG_TOKEN),
-        ),
-        pytest.raises(ValueError, match="CRS version token carries no release date"),
-    ):
-        resolve_bulk_versions()
-
-
-def test_resolve_bulk_versions_raises_when_the_multisystem_token_carries_no_date() -> (
-    None
-):
-    """Test an ETag/Last-Modified fallback Members' Total Use token refuses too"""
-
-    def lookup(*, flow_url: str, label: str, bypass_annotation_cache: bool) -> tuple:
-        if flow_url == CRS_FLOW_URL:
-            return CRS_TEST_URL, CRS_VERSION
-        return MULTI_TEST_URL, ETAG_TOKEN
-
-    with (
-        patch(
-            f"{OECD_MODULE}.get_bulk_file_url_with_version",
-            autospec=True,
-            side_effect=lookup,
-        ),
-        pytest.raises(
-            ValueError,
-            match="Members' Total Use version token carries no release date",
-        ),
-    ):
-        resolve_bulk_versions()
-
-
-def test_verify_release_provenance_accepts_matching_tokens() -> None:
-    """Test matching provenance and observations pass without raising"""
-    verify_release_provenance(
-        provenance=VALID_PROVENANCE,
-        observed_before=OBSERVED_RELEASES,
-        observed_after=OBSERVED_RELEASES,
-    )
-
-
 def test_verify_release_provenance_raises_when_provenance_is_missing() -> None:
     """Test a result with no provenance attrs is refused rather than trusted blind"""
     with pytest.raises(ValueError, match=r"no result.attrs\['provenance'\]"):
-        verify_release_provenance(
-            provenance=None,
-            observed_before=OBSERVED_RELEASES,
-            observed_after=OBSERVED_RELEASES,
-        )
+        verify_release_provenance(None)
 
 
 @pytest.mark.parametrize("release", [None, "supplied"], ids=["none", "supplied"])
@@ -207,11 +190,7 @@ def test_verify_release_provenance_raises_when_the_crs_release_is_not_a_record(
     """Test an unread or caller-supplied CRS leg is refused, not assumed fresh"""
     provenance = {**VALID_PROVENANCE, "crs_release": release}
     with pytest.raises(ValueError, match=f"CRS release provenance is {release!r}"):
-        verify_release_provenance(
-            provenance=provenance,
-            observed_before=OBSERVED_RELEASES,
-            observed_after=OBSERVED_RELEASES,
-        )
+        verify_release_provenance(provenance)
 
 
 @pytest.mark.parametrize("release", [None, "supplied"], ids=["none", "supplied"])
@@ -223,96 +202,7 @@ def test_verify_release_provenance_raises_when_the_multisystem_release_is_not_a_
     with pytest.raises(
         ValueError, match=f"Members' Total Use release provenance is {release!r}"
     ):
-        verify_release_provenance(
-            provenance=provenance,
-            observed_before=OBSERVED_RELEASES,
-            observed_after=OBSERVED_RELEASES,
-        )
-
-
-def test_verify_release_provenance_raises_when_the_crs_release_id_mismatches() -> None:
-    """Test a CRS release_id that disagrees with the pre-compute observed token is refused
-
-    oda_data resolves its own token through oda_reader's 7-day annotation
-    cache, so it can silently lag resolve_bulk_versions()'s bypassing lookup
-    even when both run back-to-back.
-    """
-    provenance = {
-        **VALID_PROVENANCE,
-        "crs_release": {**CRS_RELEASE_RECORD, "release_id": "v20260701"},
-    }
-    with pytest.raises(ValueError, match="CRS release provenance reports"):
-        verify_release_provenance(
-            provenance=provenance,
-            observed_before=OBSERVED_RELEASES,
-            observed_after=OBSERVED_RELEASES,
-        )
-
-
-def test_verify_release_provenance_raises_when_the_multisystem_release_id_mismatches() -> (
-    None
-):
-    """Test a Members' Total Use release_id mismatch is refused too"""
-    provenance = {
-        **VALID_PROVENANCE,
-        "multisystem_release": {
-            **MULTISYSTEM_RELEASE_RECORD,
-            "release_id": "v20260601",
-        },
-    }
-    with pytest.raises(
-        ValueError, match="Members' Total Use release provenance reports"
-    ):
-        verify_release_provenance(
-            provenance=provenance,
-            observed_before=OBSERVED_RELEASES,
-            observed_after=OBSERVED_RELEASES,
-        )
-
-
-def test_verify_release_provenance_raises_when_the_crs_token_moves_mid_compute() -> (
-    None
-):
-    """Test a CRS republish between the two observations is refused
-
-    The bulk file's URL stays stable across a republish, so the provenance
-    check alone cannot see a republish that happens while the compute is
-    running; only the second observation can.
-    """
-    observed_after = {**OBSERVED_RELEASES, "crs": (CRS_TEST_URL, "v20260901")}
-    with pytest.raises(ValueError, match="CRS release moved"):
-        verify_release_provenance(
-            provenance=VALID_PROVENANCE,
-            observed_before=OBSERVED_RELEASES,
-            observed_after=observed_after,
-        )
-
-
-def test_verify_release_provenance_raises_when_the_multisystem_token_moves_mid_compute() -> (
-    None
-):
-    """Test a Members' Total Use republish between the two observations is refused too"""
-    observed_after = {**OBSERVED_RELEASES, "multisystem": (MULTI_TEST_URL, "v20260901")}
-    with pytest.raises(ValueError, match="Members' Total Use release moved"):
-        verify_release_provenance(
-            provenance=VALID_PROVENANCE,
-            observed_before=OBSERVED_RELEASES,
-            observed_after=observed_after,
-        )
-
-
-def test_verify_release_provenance_raises_when_a_url_moves_mid_compute() -> None:
-    """Test a bulk file that moved to another URL under the same token is refused"""
-    observed_after = {
-        **OBSERVED_RELEASES,
-        "crs": ("https://webfs-dcd.oecd.org/data/dac_crs/CRS-2.parquet", CRS_VERSION),
-    }
-    with pytest.raises(ValueError, match="CRS release moved"):
-        verify_release_provenance(
-            provenance=VALID_PROVENANCE,
-            observed_before=OBSERVED_RELEASES,
-            observed_after=observed_after,
-        )
+        verify_release_provenance(provenance)
 
 
 def _row(
@@ -499,23 +389,14 @@ def test_build_quality_metadata_reports_hand_computed_values() -> None:
     ] == dg.MetadataValue.int(3)
     assert metadata["crosswalk_vintage"] == dg.MetadataValue.text("2026-01-01")
     assert metadata["package_version"] == dg.MetadataValue.text("2.8.1")
-    assert metadata["crs_release_id"] == dg.MetadataValue.text(CRS_VERSION)
-    assert metadata["multisystem_release_id"] == dg.MetadataValue.text(MULTI_VERSION)
 
 
-def _patched_bulk_versions(*results: tuple[tuple[str, str], tuple[str, str]]):
-    """Stand in for resolve_bulk_versions, returning the given (crs, multi) pairs in
-    order, or the one pair on every call"""
-    if len(results) == 1:
-        return patch(
-            f"{ASSETS_MODULE}.resolve_bulk_versions",
-            autospec=True,
-            return_value=results[0],
-        )
+def _patched_bulk_versions(versions: tuple[tuple[str, str], tuple[str, str]]):
+    """Stand in for resolve_bulk_versions, returning the given (crs, multi) pair"""
     return patch(
         f"{ASSETS_MODULE}.resolve_bulk_versions",
         autospec=True,
-        side_effect=list(results),
+        return_value=versions,
     )
 
 
@@ -534,7 +415,17 @@ def test_source_observe_fn_returns_metadata_and_data_version() -> None:
 
     assert isinstance(result, dg.ObserveResult)
     assert result.data_version == dg.DataVersion(
-        ";".join([CRS_TEST_URL, CRS_VERSION, MULTI_TEST_URL, MULTI_VERSION, "2.8.1"])
+        ";".join(
+            [
+                CRS_TEST_URL,
+                CRS_VERSION,
+                "2026-08-01",
+                MULTI_TEST_URL,
+                MULTI_VERSION,
+                "2026-07-15",
+                "2.8.1",
+            ]
+        )
     )
     metadata = result.metadata
     assert metadata is not None
@@ -560,7 +451,7 @@ def test_source_data_version_moves_when_the_crs_token_alone_changes() -> None:
     ):
         baseline = observe()
     with _patched_bulk_versions(
-        ((CRS_TEST_URL, "v20260901"), (MULTI_TEST_URL, MULTI_VERSION))
+        ((CRS_TEST_URL, OTHER_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
     ):
         changed = observe()
 
@@ -577,8 +468,27 @@ def test_source_data_version_moves_when_the_multisystem_token_alone_changes() ->
     ):
         baseline = observe()
     with _patched_bulk_versions(
-        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, "v20260901"))
+        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, OTHER_VERSION))
     ):
+        changed = observe()
+
+    assert baseline.data_version != changed.data_version
+
+
+@pytest.mark.parametrize("relabelled", ["crs", "multisystem"])
+def test_source_data_version_moves_when_a_release_date_alone_changes(
+    releases: _Releases, relabelled: str
+) -> None:
+    """Test a label the OECD corrects after replacing the file reruns the landing,
+    which dates the release from the label"""
+    observe = one_imputed_multilateral_sectors_source.observe_fn
+    assert observe is not None
+
+    with _patched_bulk_versions(
+        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
+    ):
+        baseline = observe()
+        releases.labels[relabelled] = "v20261218"
         changed = observe()
 
     assert baseline.data_version != changed.data_version
@@ -736,6 +646,7 @@ def test_fetch_imputed_multilateral_sectors_calls_the_compute_with_refresh_and_f
 
 def test_fetch_imputed_multilateral_sectors_writes_the_parquet_and_returns_the_release_for_a_conforming_frame(
     landing_directory: UPath,
+    releases: _Releases,
 ) -> None:
     """Test a conforming frame passes the guards and is written out in full
 
@@ -747,10 +658,18 @@ def test_fetch_imputed_multilateral_sectors_writes_the_parquet_and_returns_the_r
     bulk_patch = _patched_bulk_versions(
         ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION)),
     )
+    # oda_data repoints oda_reader's cache, so the files show only after the compute.
+    delivered = releases.delivered.copy()
+    releases.delivered.clear()
+
+    def compute(**_kwargs: object) -> pd.DataFrame:
+        releases.delivered.extend(delivered)
+        return expected
+
     compute_patch = patch(
         f"{ASSETS_MODULE}.sector_imputations.imputed_multilateral_by_purpose",
         autospec=True,
-        return_value=expected,
+        side_effect=compute,
     )
 
     with bulk_patch, compute_patch:
@@ -769,8 +688,6 @@ def test_fetch_imputed_multilateral_sectors_writes_the_parquet_and_returns_the_r
     metadata = fetched.metadata
     assert metadata["crs_version"] == CRS_VERSION
     assert metadata["multisystem_version"] == MULTI_VERSION
-    assert metadata["crs_release_id"] == dg.MetadataValue.text(CRS_VERSION)
-    assert metadata["multisystem_release_id"] == dg.MetadataValue.text(MULTI_VERSION)
     assert metadata["package_version"] == dg.MetadataValue.text("2.8.1")
     assert metadata["value_share_status_imputed"] == dg.MetadataValue.float(1.0)
 
@@ -780,15 +697,12 @@ def _refused_and_nothing_written(
     *,
     bulk_patch,
     compute_patch,
-    observation: Observation | None = None,
     match: str | None = None,
 ) -> None:
     file_path = tmp_path / "imputed_multilateral_sectors.parquet"
 
     with bulk_patch, compute_patch, pytest.raises(ValueError, match=match):
-        fetch_imputed_multilateral_sectors(
-            UPath(tmp_path), observation or _observation()
-        )
+        fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
 
     assert not file_path.exists()
 
@@ -831,108 +745,63 @@ def test_fetch_imputed_multilateral_sectors_writes_nothing_when_a_release_is_sup
     )
 
 
-def test_fetch_imputed_multilateral_sectors_writes_nothing_when_the_crs_token_mismatches(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("delivered", "message"),
+    [
+        (
+            [
+                _delivered("crs", OTHER_VERSION),
+                _delivered("multisystem", MULTI_VERSION),
+            ],
+            "'crs' file delivered .* is another release",
+        ),
+        (
+            [_delivered("crs", CRS_VERSION), _delivered("multisystem", OTHER_VERSION)],
+            "'multisystem' file delivered .* is another release",
+        ),
+        ([_delivered("multisystem", MULTI_VERSION)], "records no 'crs' file"),
+        ([_delivered("crs", CRS_VERSION)], "records no 'multisystem' file"),
+    ],
+    ids=["other crs", "other multisystem", "no crs", "no multisystem"],
+)
+def test_fetch_imputed_multilateral_sectors_writes_nothing_when_a_file_read_is_not_the_release_observed(
+    tmp_path: Path, releases: _Releases, delivered: list[BulkFileInfo], message: str
 ) -> None:
-    """Test a CRS provenance token that disagrees with the observed one refuses"""
-    provenance = {
-        **VALID_PROVENANCE,
-        "crs_release": {**CRS_RELEASE_RECORD, "release_id": "v20260701"},
-    }
+    """Test a file of another release, or with no record, refuses, though the
+    provenance and the OECD both report the release observed"""
     bulk_patch, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=provenance
+        CONFORMING_ROWS, provenance=VALID_PROVENANCE
     )
+    releases.delivered[:] = delivered
     _refused_and_nothing_written(
-        tmp_path, bulk_patch=bulk_patch, compute_patch=compute_patch
+        tmp_path, bulk_patch=bulk_patch, compute_patch=compute_patch, match=message
     )
 
 
-def test_fetch_imputed_multilateral_sectors_writes_nothing_when_the_multisystem_token_mismatches(
-    tmp_path: Path,
+@pytest.mark.parametrize("undated", ["crs", "multisystem"])
+def test_fetch_imputed_multilateral_sectors_does_not_compute_when_a_label_carries_no_date(
+    tmp_path: Path, releases: _Releases, undated: str
 ) -> None:
-    """Test a Members' Total Use provenance token that disagrees with the observed one refuses"""
-    provenance = {
-        **VALID_PROVENANCE,
-        "multisystem_release": {
-            **MULTISYSTEM_RELEASE_RECORD,
-            "release_id": "v20260601",
-        },
-    }
+    """Test a release that cannot be dated refuses before computing"""
+    releases.labels[undated] = None
     bulk_patch, compute_patch = _matching_bulk_and_frame(
-        CONFORMING_ROWS, provenance=provenance
+        CONFORMING_ROWS, provenance=VALID_PROVENANCE
     )
-    _refused_and_nothing_written(
-        tmp_path, bulk_patch=bulk_patch, compute_patch=compute_patch
-    )
-
-
-def test_fetch_imputed_multilateral_sectors_writes_nothing_when_a_release_moves_mid_compute(
-    tmp_path: Path,
-) -> None:
-    """Test a republish between the observation and the post-compute lookup refuses
-
-    The bulk file's URL stays stable across a republish, so oda_data can
-    download the new file under the old token; only comparing the token
-    observed to one looked up after the compute can catch this.
-    """
-    frame = _result_frame(CONFORMING_ROWS, provenance=VALID_PROVENANCE)
-    bulk_patch = _patched_bulk_versions(
-        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION)),
-        ((CRS_TEST_URL, "v20260901"), (MULTI_TEST_URL, MULTI_VERSION)),
-    )
-    compute_patch = patch(
-        f"{ASSETS_MODULE}.sector_imputations.imputed_multilateral_by_purpose",
-        autospec=True,
-        return_value=frame,
-    )
-    file_path = tmp_path / "imputed_multilateral_sectors.parquet"
 
     with (
         bulk_patch,
-        compute_patch,
-        pytest.raises(ValueError, match="CRS release moved"),
+        compute_patch as imputed_multilateral_by_purpose,
+        pytest.raises(ValueError, match=f"{undated!r} carries no release id"),
     ):
         fetch_imputed_multilateral_sectors(UPath(tmp_path), _observation())
 
-    assert not file_path.exists()
-
-
-def test_fetch_imputed_multilateral_sectors_writes_nothing_when_a_release_token_carries_no_date(
-    tmp_path: Path,
-) -> None:
-    """Test a non-date release token refuses before any file is written
-
-    resolve_bulk_versions already refuses a token like this itself; this
-    covers the asset's own write ordering directly, with an observed
-    ETag-shaped token that agrees with provenance and with the lookup after
-    the compute, and so clears verify_release_provenance, in case that guard
-    is ever bypassed.
-    """
-    provenance = {
-        **VALID_PROVENANCE,
-        "crs_release": {**CRS_RELEASE_RECORD, "release_id": ETAG_TOKEN},
-    }
-    frame = _result_frame(CONFORMING_ROWS, provenance=provenance)
-    bulk_patch = _patched_bulk_versions(
-        ((CRS_TEST_URL, ETAG_TOKEN), (MULTI_TEST_URL, MULTI_VERSION)),
-    )
-    compute_patch = patch(
-        f"{ASSETS_MODULE}.sector_imputations.imputed_multilateral_by_purpose",
-        autospec=True,
-        return_value=frame,
-    )
-    _refused_and_nothing_written(
-        tmp_path,
-        bulk_patch=bulk_patch,
-        compute_patch=compute_patch,
-        observation=_observation(crs_version=ETAG_TOKEN),
-    )
+    imputed_multilateral_by_purpose.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "crs_release",
     [
-        (CRS_TEST_URL, "v20260901"),
+        (CRS_TEST_URL, OTHER_VERSION),
         ("https://webfs-dcd.oecd.org/data/dac_crs/CRS-2.parquet", CRS_VERSION),
     ],
     ids=["version", "url"],
