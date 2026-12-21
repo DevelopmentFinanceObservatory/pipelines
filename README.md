@@ -110,6 +110,22 @@ To run them on every file:
 uv run pre-commit run --all-files
 ```
 
+## Deploying
+
+A push to `main` triggers the deploy workflow, which deploys to Dagster+ Serverless. The deploy fails if the code location doesn't load.
+
+### Rotating the service account key
+
+```bash
+gcloud iam service-accounts keys create ~/dfo-pipelines-prod-key.json \
+  --iam-account=dfo-pipelines@prod-fin-observatory.iam.gserviceaccount.com
+PIPELINES_SERVICE_ACCOUNT_KEY_BASE64="$(base64 -i ~/dfo-pipelines-prod-key.json)" \
+  uv run dg plus create env PIPELINES_SERVICE_ACCOUNT_KEY_BASE64 --from-local-env --scope full
+rm ~/dfo-pipelines-prod-key.json
+```
+
+Then trigger the deploy workflow. Once a run has succeeded on the new key, disable and delete the old one.
+
 ## License
 
 The code in this repository is licensed under the MIT License ([LICENSE](LICENSE)). The data the pipelines download and publish stays under each publisher's terms, recorded in every dataset's provenance.
