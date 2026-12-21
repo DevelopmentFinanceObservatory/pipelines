@@ -40,3 +40,20 @@ def test_library_info_message_reaches_the_dagster_logger_once(
     assert [(record.name, record.getMessage()) for record in dagster_records] == [
         ("dagster.builtin.some_library", "Fetching data")
     ]
+
+
+def test_library_exception_reaches_the_dagster_logger_with_its_traceback(
+    dagster_records: list[logging.LogRecord],
+) -> None:
+    """Test a library's logged exception keeps its exception info through Dagster's logger"""
+    forward_library_logs_to_dagster()
+    error = ValueError("Download failed")
+
+    try:
+        raise error
+    except ValueError:
+        logging.getLogger("some_library").exception("Fetching data failed")
+
+    assert [record.exc_info[1] for record in dagster_records if record.exc_info] == [
+        error
+    ]

@@ -13,7 +13,9 @@ class _ForwardingHandler(logging.Handler):
         # forwarding them would loop.
         if record.name.startswith("dagster"):
             return
-        dg.get_dagster_logger(record.name).log(record.levelno, record.getMessage())
+        dg.get_dagster_logger(record.name).log(
+            record.levelno, record.getMessage(), exc_info=record.exc_info
+        )
 
 
 def forward_library_logs_to_dagster() -> None:
