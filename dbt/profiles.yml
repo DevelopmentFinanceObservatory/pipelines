@@ -8,7 +8,7 @@ dfo_pipelines:
       settings:
         TimeZone: UTC
       threads: 24
-    dev:
+    dev: &bigquery
       type: bigquery
       method: oauth
       project: "{{ env_var('BIGQUERY_PROJECT_ID') }}"
@@ -16,3 +16,4 @@ dfo_pipelines:
       # Every model sets its own schema, so no node is built in this dataset.
       dataset: unused
       threads: 24
+    prod: *bigquery

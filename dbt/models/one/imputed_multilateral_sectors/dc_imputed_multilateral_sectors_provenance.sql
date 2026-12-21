@@ -20,12 +20,7 @@ metadata as (
         multisystem_release_date,
         extract(year from crs_release_date) as crs_release_year,
         extract(year from multisystem_release_date) as multisystem_release_year
-    from {{
-        source(
-            "one_imputed_multilateral_sectors",
-            "raw_imputed_multilateral_sectors_metadata"
-        )
-    }}
+    from {{ source("one_imputed_multilateral_sectors", "raw_landing_metadata") }}
 ),
 
 extraction as (

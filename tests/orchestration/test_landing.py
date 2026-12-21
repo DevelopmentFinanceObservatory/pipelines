@@ -550,7 +550,6 @@ class _ExampleAutomation(AutomationHarness):
                     asset="example_raw_table", file_stem="things", table="raw_things"
                 )
             ],
-            metadata_table="raw_things_metadata",
         )
         super().__init__(
             tmp_path,

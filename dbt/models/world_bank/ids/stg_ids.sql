@@ -23,7 +23,7 @@ with unpivoted as (
     from {{ source("world_bank_ids", "raw_ids") }}
     unpivot (value for year in (
         {%- for year in ids_year_columns() %}
-        {{ adapter.quote(year) }}{{ "," if not loop.last }}
+            {{ adapter.quote(year) }}{{ "," if not loop.last }}
         {%- endfor %}
     ))
 )

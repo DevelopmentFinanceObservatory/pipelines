@@ -186,7 +186,6 @@ world_bank_ids_raw_tables = build_raw_table_assets(
             table="raw_ids",
         )
     ],
-    metadata_table="raw_ids_metadata",
 )
 
 

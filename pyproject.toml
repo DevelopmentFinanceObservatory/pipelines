@@ -11,29 +11,30 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 
 dependencies = [
-    "dagster==1.13.10",
+    "dagster==1.13.31",
     "dagster-duckdb>=0.29.10",
     "dagster-dbt>=0.29.10",
     "dbt-duckdb>=1.10.1",
     "dbt-bigquery>=1.12.4",
     "httpx>=0.28.0",
-    "oda-reader>=1.11.2",
+    "oda-reader>=1.18.2",
     "openpyxl>=3.1.0",
     "pyarrow>=23.0.0",
     "universal-pathlib>=0.3.10",
     "pandas>=3.0.5",
     "imf-reader>=2.3.0",
-    "dcp-tools>=1.2.0",
+    "dcp-tools>=1.2.2",
     "dfo-ontology",
-    "oda-data==2.8.1",
+    "oda-data>=3.0.1",
     "pyyaml>=6.0",
     "pydantic>=2.13",
     "gcsfs>=2026.6.0",
     "google-cloud-bigquery[bqstorage]>=3.47.0",
+    "dagster-cloud[serverless]>=1.13.31",
 ]
 
 [build-system]
-requires = ["uv_build>=0.11.8,<0.12"]
+requires = ["uv_build>=0.11.8,<0.14"]
 build-backend = "uv_build"
 
 [dependency-groups]
@@ -41,9 +42,9 @@ dev = [
     "dagster-dg-cli",
     "dagster-webserver",
     "pytest>=8.0.0",
-    "pytest-cov>=4.1.0",
     "ty>=0.0.63",
     "ruff>=0.8.0",
+    "zizmor>=1.33.1",
     "pre-commit>=3.0.0",
     "sqlfluff>=4.2.2",
     "duckdb>=1.5.5",
@@ -57,6 +58,7 @@ directory_type = "project"
 
 [tool.dg.project]
 root_module = "dfo_pipelines"
+code_location_name = "pipelines"
 
 [tool.ruff]
 line-length = 88
@@ -72,7 +74,6 @@ exclude = [
     "dist",
     "*.egg-info",
     ".pytest_cache",
-    "htmlcov",
 ]
 
 [tool.ruff.lint]
@@ -136,28 +137,22 @@ possibly-unresolved-reference = "ignore"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
-addopts = "-v --cov=src/dfo_pipelines --cov-report=term --cov-report=xml"
+addopts = "-v"
 
-[tool.coverage.run]
-source = ["src"]
-branch = true
-omit = [
-    "*/tests/*",
-    "*/__pycache__/*",
-]
-
-[tool.coverage.report]
-exclude_lines = [
-    "pragma: no cover",
-    "def __repr__",
-    "def __str__",
-    "raise AssertionError",
-    "raise NotImplementedError",
-    "if __name__ == .__main__.:",
-    "if TYPE_CHECKING:",
-]
-show_missing = true
-precision = 2
+[tool.uv]
+required-version = ">=0.9.17"
+# uv resolves only distributions uploaded at least seven days ago, matching
+# Dependabot's cooldown. A security fix or a first-party release younger than that
+# needs `exclude-newer-package = { <name> = false }` until it ages past the gate.
+# Git sources (dfo-ontology) are outside the gate.
+exclude-newer = "7 days"
+# Drop each entry once its release is seven days old: oda-reader 1.18.2 and
+# dcp-tools 1.2.2.
+exclude-newer-package = { oda-reader = false, dcp-tools = false }
+# datacommons-db (via dcp-tools -> datacommons-admin) declares `setuptools<=80.0.0`
+# and does not import setuptools. 80.0.0 carries advisories fixed in 83.0.0 and 84.1.0.
+# Remove the override once datacommons-db drops the pin.
+override-dependencies = ["setuptools>=84.1.0"]
 
 [tool.uv.sources]
-dfo-ontology = { git = "https://github.com/DevelopmentFinanceObservatory/ontology", rev = "56a4d77084ab15f0814bdaae1dc39d5d97ee6355" }
+dfo-ontology = { git = "https://github.com/DevelopmentFinanceObservatory/ontology", rev = "abbeacb2ed90c79c0b479147083e1590b7ed1830" }

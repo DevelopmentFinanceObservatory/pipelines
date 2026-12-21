@@ -20,6 +20,8 @@ The source asset and the landing asset must agree on the version and bypass the 
 
 Rename, cast and fix in the raw table load or in staging, never in the download. DuckDB ignores identifier case, so columns whose names differ only in case, such as a code column and its label, collide on load: aliasing them by name binds both aliases to the same column. Alias them by position.
 
+A file a reader library converts, as `oda_reader` does the DAC1, DAC2a and DAC2b CSVs, lands as the library delivers it. Record the library's version in the landing's metadata, so the file can be traced to the code that produced it.
+
 ### Read the upstream's value, do not rebuild it
 
 A downstream asset reads its upstream's path from the value the upstream returned, not by rebuilding it from the resource.
@@ -102,4 +104,4 @@ Every property column the observation CSV carries must appear in the `property_t
 
 ### The ontology compiler never runs in CI
 
-`scripts/load_ci_fixtures.sql` builds `dfo_ontology.raw_code_mapping` from a committed CSV, not from a compile. A pinned ontology revision that can no longer compile is therefore invisible in CI: every pipeline keeps resolving against the committed snapshot, and nothing fails until someone refreshes the ontology.
+CI builds every source table empty, `dfo_ontology.raw_code_mapping` included, and unit tests supply their own ontology rows. A pinned ontology revision that can no longer compile is therefore invisible in CI, and nothing fails until someone refreshes the ontology.

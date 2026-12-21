@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
@@ -16,7 +16,7 @@ class UPathFileStoreResource(StrictConfigurableResource):
     @contextmanager
     def write_once_directory(
         self, path: str, *, created_at: datetime, run_id: str, log: logging.Logger
-    ) -> Iterator[UPath]:
+    ) -> Generator[UPath]:
         """Create `<base_path>/<path>/<created_at in UTC>_<run_id>` for the block to
         write, and remove it if the block raises
 

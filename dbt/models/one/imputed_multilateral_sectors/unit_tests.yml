@@ -8,15 +8,40 @@ unit_tests:
     given:
       - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors')
         rows:
-          - {donor_code: 1, recipient_code: 100, channel_code: 901, purpose_code: 11110, year: 2023, value: 10.0, allocation_status: imputed, share_channel_code: 901}
-          - {donor_code: 1, recipient_code: 100, channel_code: 902, purpose_code: 11110, year: 2023, value: 5.0, allocation_status: stale_share, share_channel_code: 902}
-          - {donor_code: 1, recipient_code: 100, channel_code: 903, purpose_code: 11110, year: 2023, value: 2.0, allocation_status: proxy, share_channel_code: 950}
-          - {donor_code: 1, recipient_code: null, channel_code: 904, purpose_code: null, year: 2023, value: 3.0, allocation_status: unallocated, share_channel_code: null}
+          - {donor_code: "1", recipient_code: "100", channel_code: "901", purpose_code: "11110", year: 2023, value: 10.0, allocation_status: imputed, share_channel_code: 901}
+          - {donor_code: "1", recipient_code: "100", channel_code: "902", purpose_code: "11110", year: 2023, value: 5.0, allocation_status: stale_share, share_channel_code: 902}
+          - {donor_code: "1", recipient_code: "100", channel_code: "903", purpose_code: "11110", year: 2023, value: 2.0, allocation_status: proxy, share_channel_code: 950}
+          - {donor_code: "1", recipient_code: null, channel_code: "904", purpose_code: null, year: 2023, value: 3.0, allocation_status: unallocated, share_channel_code: null}
     expect:
       rows:
         - {donor_code: "1", recipient_code: "100", channel_code: "901", purpose_code: "11110", year: 2023, value: 10.0}
         - {donor_code: "1", recipient_code: "100", channel_code: "902", purpose_code: "11110", year: 2023, value: 5.0}
         - {donor_code: "1", recipient_code: "100", channel_code: "903", purpose_code: "11110", year: 2023, value: 2.0}
+        - {donor_code: "1", recipient_code: "9998", channel_code: "904", purpose_code: "998", year: 2023, value: 3.0}
+
+  - name: stg_reads_integer_codes
+    model: stg_imputed_multilateral_sectors
+    description: >
+      A raw table loaded from an oda-data 2 landing holds its codes as integers,
+      where oda-data 3 gives strings. Both come out as the same string codes.
+    given:
+      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors')
+        format: sql
+        rows: |
+          select
+              cast(1 as integer) as donor_code,
+              cast(100 as bigint) as recipient_code,
+              cast(901 as bigint) as channel_code,
+              cast(11110 as bigint) as purpose_code,
+              cast(2023 as smallint) as year,
+              10.0 as value,
+              'imputed' as allocation_status,
+              cast(901 as bigint) as share_channel_code
+          union all
+          select 1, null, 904, null, 2023, 3.0, 'unallocated', null
+    expect:
+      rows:
+        - {donor_code: "1", recipient_code: "100", channel_code: "901", purpose_code: "11110", year: 2023, value: 10.0}
         - {donor_code: "1", recipient_code: "9998", channel_code: "904", purpose_code: "998", year: 2023, value: 3.0}
 
   - name: stg_assigns_unallocated_recipient_to_fixed_purpose_proxy_rows
@@ -30,8 +55,8 @@ unit_tests:
     given:
       - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors')
         rows:
-          - {donor_code: 1, recipient_code: null, channel_code: 41310, purpose_code: 15230, year: 2023, value: 2.0, allocation_status: proxy, share_channel_code: null}
-          - {donor_code: 1, recipient_code: 100, channel_code: 901, purpose_code: 11110, year: 2023, value: 10.0, allocation_status: imputed, share_channel_code: 901}
+          - {donor_code: "1", recipient_code: null, channel_code: "41310", purpose_code: "15230", year: 2023, value: 2.0, allocation_status: proxy, share_channel_code: null}
+          - {donor_code: "1", recipient_code: "100", channel_code: "901", purpose_code: "11110", year: 2023, value: 10.0, allocation_status: imputed, share_channel_code: 901}
     expect:
       rows:
         - {donor_code: "1", recipient_code: "9998", channel_code: "41310", purpose_code: "15230", year: 2023, value: 2.0}
@@ -46,7 +71,7 @@ unit_tests:
     given:
       - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors')
         rows:
-          - {donor_code: 1, recipient_code: null, channel_code: 904, purpose_code: null, year: 2023, value: 3.0, allocation_status: unallocated, share_channel_code: null}
+          - {donor_code: "1", recipient_code: null, channel_code: "904", purpose_code: null, year: 2023, value: 3.0, allocation_status: unallocated, share_channel_code: null}
     expect:
       rows:
         - {donor_code: "1", recipient_code: "9998", channel_code: "904", purpose_code: "998", year: 2023, value: 3.0}
@@ -62,10 +87,10 @@ unit_tests:
     given:
       - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors')
         rows:
-          - {donor_code: 1, recipient_code: null, channel_code: 901, purpose_code: 11110, year: 2023, value: 1.0, allocation_status: imputed, share_channel_code: 901}
-          - {donor_code: 1, recipient_code: 100, channel_code: 902, purpose_code: null, year: 2023, value: 2.0, allocation_status: stale_share, share_channel_code: 902}
-          - {donor_code: 1, recipient_code: null, channel_code: 903, purpose_code: 11110, year: 2023, value: 3.0, allocation_status: proxy, share_channel_code: 950}
-          - {donor_code: 1, recipient_code: null, channel_code: 41310, purpose_code: null, year: 2023, value: 4.0, allocation_status: proxy, share_channel_code: null}
+          - {donor_code: "1", recipient_code: null, channel_code: "901", purpose_code: "11110", year: 2023, value: 1.0, allocation_status: imputed, share_channel_code: 901}
+          - {donor_code: "1", recipient_code: "100", channel_code: "902", purpose_code: null, year: 2023, value: 2.0, allocation_status: stale_share, share_channel_code: 902}
+          - {donor_code: "1", recipient_code: null, channel_code: "903", purpose_code: "11110", year: 2023, value: 3.0, allocation_status: proxy, share_channel_code: 950}
+          - {donor_code: "1", recipient_code: null, channel_code: "41310", purpose_code: null, year: 2023, value: 4.0, allocation_status: proxy, share_channel_code: null}
     expect:
       rows:
         - {donor_code: "1", recipient_code: null, channel_code: "901", purpose_code: "11110", year: 2023, value: 1.0}
@@ -216,7 +241,7 @@ unit_tests:
           - {date: 2019}
           - {date: 2015}
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-08-18 23:47:05+00", crs_release_date: "2025-12-15", multisystem_release_date: "2025-12-15"}
     expect:
@@ -232,7 +257,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-07-20 09:00:00+00", crs_release_date: "2026-01-16", multisystem_release_date: "2026-01-16"}
     expect:
@@ -254,7 +279,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-09-11 00:00:00+00", crs_release_date: "2026-08-03", multisystem_release_date: "2025-12-18"}
     expect:
@@ -270,7 +295,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-07-01 00:00:00+00", crs_release_date: "2026-04-10", multisystem_release_date: "2026-06-20"}
     expect:
@@ -291,7 +316,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2023}
-      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-12-20 00:00:00+00", crs_release_date: "2026-12-10", multisystem_release_date: "2026-01-15"}
     expect:
@@ -308,7 +333,7 @@ unit_tests:
       - input: ref('dc_imputed_multilateral_sectors_observations')
         rows:
           - {date: 2025}
-      - input: source('one_imputed_multilateral_sectors', 'raw_imputed_multilateral_sectors_metadata')
+      - input: source('one_imputed_multilateral_sectors', 'raw_landing_metadata')
         rows:
           - {downloaded_at: "2026-12-20 00:00:00+00", crs_release_date: "2026-12-10", multisystem_release_date: "2026-07-10"}
           - {downloaded_at: "2026-12-20 00:00:00+00", crs_release_date: "2026-09-24", multisystem_release_date: "2026-12-18"}

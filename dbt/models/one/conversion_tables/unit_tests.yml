@@ -368,10 +368,10 @@ unit_tests:
       - input: ref('dc_conversion_tables_dac_observations')
         rows:
           - {date: 2024}
-      - input: source('oecd_dac1', 'raw_dac1_metadata')
+      - input: source('oecd_dac1', 'raw_landing_metadata')
         rows:
           - {source_release_date: "2026-07-07"}
-      - input: source('imf_weo', 'raw_weo_metadata')
+      - input: source('imf_weo', 'raw_landing_metadata')
         rows:
           - {source_release_date: "2026-10-14"}
     expect:
@@ -384,10 +384,10 @@ unit_tests:
       - input: ref('dc_conversion_tables_dac_observations')
         rows:
           - {date: 2024}
-      - input: source('oecd_dac1', 'raw_dac1_metadata')
+      - input: source('oecd_dac1', 'raw_landing_metadata')
         rows:
           - {source_release_date: "2026-07-07"}
-      - input: source('imf_weo', 'raw_weo_metadata')
+      - input: source('imf_weo', 'raw_landing_metadata')
         rows:
           - {source_release_date: "2026-04-14"}
     expect:

@@ -1,5 +1,4 @@
 import dagster as dg
-from oda_reader import bulk_download_crs
 from oda_reader.download.download_tools import CRS_FLOW_URL
 from upath import UPath
 
@@ -15,7 +14,8 @@ from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.extraction.oecd import (
     CRS_BULK_LABEL,
     fetch_bulk_file,
-    parse_release_date,
+    fetch_label_release_date,
+    observed_release_date,
     resolve_bulk_file,
 )
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
@@ -31,16 +31,20 @@ from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table
 def oecd_dac_crs_source() -> dg.ObserveResult:
     """Observed OECD DAC CRS data version.
 
-    The source is observed daily via calls to the OECD API.
+    The source is observed daily via calls to the OECD API. The release date is part
+    of the data version because the OECD can correct a label after it replaces the
+    file, and the landing records the release date observed.
     """
     url, version = resolve_bulk_file(flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL)
+    release_date = fetch_label_release_date("crs")
 
-    data_version = dg.DataVersion(";".join([url, version]))
+    data_version = dg.DataVersion(";".join([url, version, release_date.isoformat()]))
 
     return dg.ObserveResult(
         metadata={
             "dagster/uri": dg.MetadataValue.text(url),
             "version": dg.MetadataValue.text(version),
+            "release_date": dg.MetadataValue.text(release_date.isoformat()),
         },
         data_version=data_version,
     )
@@ -50,13 +54,9 @@ def fetch_dac_crs(directory: UPath, observation: Observation) -> FetchedRelease:
     """Write the CRS bulk file the observation saw to `directory`"""
     return fetch_bulk_file(
         directory / "dac_crs.parquet",
-        flow_url=CRS_FLOW_URL,
-        label=CRS_BULK_LABEL,
-        observed_url=observation.metadata["dagster/uri"],
+        dataset="crs",
         observed_version=observation.metadata["version"],
-        download=bulk_download_crs,
-        downloaded_name="CRS.parquet",
-        release_date=lambda _, version: parse_release_date(version, label="CRS"),
+        release_date=observed_release_date(observation.metadata, key="release_date"),
     )
 
 
@@ -80,7 +80,6 @@ oecd_dac_crs_raw_tables = build_raw_table_assets(
             table="raw_dac_crs",
         )
     ],
-    metadata_table="raw_dac_crs_metadata",
 )
 
 

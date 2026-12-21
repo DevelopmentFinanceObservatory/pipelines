@@ -20,6 +20,6 @@ group by all
 union all by name
 
 select
-    *,
+    *,  -- noqa: AM04
     cast(null as string) as source_indicator_code
 from {{ ref("weo_extra_statvars") }}

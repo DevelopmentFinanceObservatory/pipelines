@@ -1,10 +1,8 @@
 import json
-from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 import dagster as dg
-from oda_reader import bulk_download_dac2b
 from oda_reader.dac2b import DAC2B_BULK_LABEL
 from oda_reader.download.download_tools import DAC2B_FLOW_URL
 from upath import UPath
@@ -21,7 +19,7 @@ from tests.helpers import exported_directory, warehouse_with_tables
 # Stand-in for the resolved bulk-download URL: never fetched, the lookup is mocked.
 DAC2B_TEST_URL = "https://webfs-dcd.oecd.org/data/dac2b/DAC2b.parquet"
 
-SOURCE_RELEASE_DATE = date(2026, 7, 7)
+VERSION = "0x8DEDC2882EAC20B"
 
 
 def test_dac2b_source_observes_the_dac2b_bulk_file() -> None:
@@ -32,7 +30,7 @@ def test_dac2b_source_observes_the_dac2b_bulk_file() -> None:
     with patch(
         "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
         autospec=True,
-        return_value=(DAC2B_TEST_URL, "v20260801"),
+        return_value=(DAC2B_TEST_URL, VERSION),
     ) as lookup:
         result = observe()
 
@@ -40,45 +38,28 @@ def test_dac2b_source_observes_the_dac2b_bulk_file() -> None:
         flow_url=DAC2B_FLOW_URL, label=DAC2B_BULK_LABEL, bypass_annotation_cache=True
     )
     assert isinstance(result, dg.ObserveResult)
-    assert result.data_version == dg.DataVersion(f"{DAC2B_TEST_URL};v20260801")
+    assert result.data_version == dg.DataVersion(f"{DAC2B_TEST_URL};{VERSION}")
     assert result.metadata == {
         "dagster/uri": dg.TextMetadataValue(DAC2B_TEST_URL),
-        "version": dg.TextMetadataValue("v20260801"),
+        "version": dg.TextMetadataValue(VERSION),
     }
 
 
 OBSERVATION = Observation(
-    data_version="v1", metadata={"dagster/uri": DAC2B_TEST_URL, "version": "v20260801"}
+    data_version="v1", metadata={"dagster/uri": DAC2B_TEST_URL, "version": VERSION}
 )
 
 
-def test_fetch_dac2b_dates_the_release_from_the_url(tmp_path: Path) -> None:
-    """Test the landing asset fetches the DAC2b bulk file its source observed and dates
-    the release from its URL"""
-    with (
-        patch(
-            "dfo_pipelines.defs.oecd.dac2b.assets.fetch_bulk_file", autospec=True
-        ) as fetch,
-        patch(
-            "dfo_pipelines.defs.oecd.dac2b.assets.fetch_bulk_file_release_date",
-            return_value=SOURCE_RELEASE_DATE,
-        ) as dating,
-    ):
+def test_fetch_dac2b_fetches_the_release_observed(tmp_path: Path) -> None:
+    """Test the landing asset fetches the DAC2b release its source observed"""
+    with patch(
+        "dfo_pipelines.defs.oecd.dac2b.assets.fetch_bulk_file", autospec=True
+    ) as fetch:
         fetch_dac2b(UPath(tmp_path), OBSERVATION)
-        arguments = dict(fetch.call_args.kwargs)
-        assert arguments.pop("release_date")(DAC2B_TEST_URL, "v20260801") == (
-            SOURCE_RELEASE_DATE
-        )
 
-    dating.assert_called_once_with(DAC2B_TEST_URL)
-    assert arguments == {
-        "flow_url": DAC2B_FLOW_URL,
-        "label": DAC2B_BULK_LABEL,
-        "observed_url": DAC2B_TEST_URL,
-        "observed_version": "v20260801",
-        "download": bulk_download_dac2b,
-        "downloaded_name": "table2b_data.parquet",
-    }
+    fetch.assert_called_once_with(
+        UPath(tmp_path) / "dac2b.parquet", dataset="dac2b", observed_version=VERSION
+    )
 
 
 GRANT_STATVAR = (

@@ -65,19 +65,18 @@ def build_raw_table_assets(
     group: str,
     title: str,
     tables: Sequence[RawTableSpec],
-    metadata_table: str,
     release_names: Collection[str] = ("source",),
 ) -> dg.AssetsDefinition:
     """Assets loading the `<group>_landing` asset into database tables
 
     Validates the extraction metadata's release names, loads each of `tables`, whose
-    asset has a blocking check that the table holds rows, then loads the metadata.
+    asset has a blocking check that the table holds rows, then loads the metadata into
+    `raw_landing_metadata`.
 
     Args:
         group: Group of the source, naming the landing asset and the schema.
         title: Name of the source in the descriptions, such as "OECD DAC1".
         tables: The landing directory's files and the tables they load into.
-        metadata_table: Name of the extraction metadata's database table.
         release_names: Names of the releases the metadata records a date for.
 
     Raises:
@@ -92,7 +91,7 @@ def build_raw_table_assets(
                 f"{_RELEASE_NAME_PATTERN.pattern!r}"
             )
     landing_key = dg.AssetKey(f"{group}_landing")
-    metadata_key = dg.AssetKey(f"{group}_raw_metadata")
+    metadata_key = dg.AssetKey(f"{group}_raw_landing_metadata")
 
     @dg.multi_asset(
         name=f"{group}_raw_tables",
@@ -147,10 +146,10 @@ def build_raw_table_assets(
                 asset_key=dg.AssetKey(raw_table.asset),
             )
         rows = warehouse.load_rows(
-            [metadata.as_row()], schema=group, table=metadata_table
+            [metadata.as_row()], schema=group, table="raw_landing_metadata"
         )
         yield metadata_table_result(
-            f"{group}.{metadata_table}", rows, asset_key=metadata_key
+            f"{group}.raw_landing_metadata", rows, asset_key=metadata_key
         )
 
     return raw_tables

@@ -2,6 +2,7 @@ from pathlib import Path
 
 import dagster as dg
 import pytest
+from dagster_dbt import DbtCliResource
 from dagster_duckdb import DuckDBResource
 from dbt.adapters.duckdb.connections import DuckDBConnectionManager
 from dbt.adapters.factory import reset_adapters
@@ -9,21 +10,19 @@ from dbt.adapters.factory import reset_adapters
 from dfo_pipelines.definitions import defs
 from tests.helpers import row_count
 
-FIXTURES_SQL = Path("scripts/load_ci_fixtures.sql")
-
 
 @pytest.fixture
 def duckdb(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DuckDBResource:
-    """Database holding the CI fixtures, as the project's DUCKDB_PATH"""
+    """Database holding every dbt source table, empty, as the project's DUCKDB_PATH"""
     database = tmp_path / "test.duckdb"
     monkeypatch.setenv("DUCKDB_PATH", str(database))
     # Loads definitions as `dg dev` does, refreshing the dbt manifest, whose
     # relation names carry the database's catalog.
     monkeypatch.setenv("DAGSTER_IS_DEV_CLI", "1")
-    duckdb = DuckDBResource(database=str(database))
-    with duckdb.get_connection() as connection:
-        connection.execute(FIXTURES_SQL.read_text())
-    return duckdb
+    DbtCliResource(project_dir="dbt").cli(
+        ["run-operation", "create_empty_sources"]
+    ).wait()
+    return DuckDBResource(database=str(database))
 
 
 def test_table_models_report_their_row_count(duckdb: DuckDBResource) -> None:
@@ -36,7 +35,8 @@ def test_table_models_report_their_row_count(duckdb: DuckDBResource) -> None:
     ]
     result = dg.materialize(
         assets,
-        selection=dg.AssetSelection.tag("dagster/kind/dbt", ""),
+        # The dbt build step in CI runs the data tests.
+        selection=dg.AssetSelection.tag("dagster/kind/dbt", "").without_checks(),
         resources=definitions.resources,
     )
     # dagster-dbt counts through an adapter whose connection outlives the run and

@@ -1,4 +1,4 @@
-select statvars.*
+select statvars.*  -- noqa: AM04
 from {{ ref("int_climate_finance_statvars") }} as statvars
 where statvars.dcid in (
     select mapped.statvar_dcid

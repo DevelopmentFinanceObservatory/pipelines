@@ -1,18 +1,13 @@
-from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
-from types import MappingProxyType
 
 import dagster as dg
 import duckdb
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
-from upath import UPath
 
 from dfo_pipelines.extraction.metadata import (
     METADATA_FILE_NAME,
-    write_extraction_metadata,
 )
 from dfo_pipelines.orchestration.automation import EAGER_WHEN_CHECKS_PASS
 from dfo_pipelines.orchestration.raw_tables import (
@@ -22,6 +17,7 @@ from dfo_pipelines.orchestration.raw_tables import (
     raw_table_result,
 )
 from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
+from tests.helpers import load_raw_tables, write_landing_directory
 
 
 def test_raw_table_result_reports_the_table_and_its_row_count() -> None:
@@ -79,50 +75,7 @@ def build_example() -> dg.AssetsDefinition:
         group="example",
         title="Example",
         tables=TABLES,
-        metadata_table="raw_example_metadata",
         release_names=("crs", "multisystem"),
-    )
-
-
-def write_landing_directory(
-    directory: Path,
-    *,
-    tables: Mapping[str, pa.Table],
-    downloaded_at: datetime = datetime(2026, 8, 3, 12, tzinfo=UTC),
-    release_dates: Mapping[str, date] = MappingProxyType({"source": date(2026, 7, 7)}),
-) -> Path:
-    """A landing directory holding each of `tables` as a parquet file under its stem,
-    with the extraction metadata"""
-    directory.mkdir(parents=True)
-    for stem, table in tables.items():
-        pq.write_table(table, directory / f"{stem}.parquet")
-    write_extraction_metadata(
-        UPath(directory),
-        downloaded_at=downloaded_at,
-        run_id="example-run",
-        release_dates=release_dates,
-    )
-    return directory
-
-
-def load_raw_tables(
-    assets: dg.AssetsDefinition,
-    *,
-    warehouse: DuckDBWarehouseResource,
-    directory: Path,
-    raise_on_error: bool = True,
-) -> dg.ExecuteInProcessResult:
-    """Run the raw tables in a run whose landing asset returned `directory`"""
-    [landing_key] = assets.keys_by_input_name.values()
-
-    @dg.asset(key=landing_key)
-    def landing() -> str:
-        return str(directory)
-
-    return dg.materialize(
-        [landing, assets],
-        resources={"warehouse": warehouse},
-        raise_on_error=raise_on_error,
     )
 
 
@@ -152,7 +105,7 @@ def test_build_raw_table_assets_loads_each_file_and_the_metadata(
     assert result.success
     things = warehouse.get_rows("example.raw_things")
     others = warehouse.get_rows("example.raw_others")
-    [metadata] = warehouse.get_rows("example.raw_example_metadata")
+    [metadata] = warehouse.get_rows("example.raw_landing_metadata")
     assert (list(things[0]), len(things)) == (["Code"], 3)
     assert (list(others[0]), len(others)) == (["code"], 2)
     assert list(metadata.values()) == [
@@ -173,7 +126,7 @@ def test_build_raw_table_assets_loads_each_file_and_the_metadata(
         for asset, table, rows in [
             ("example_raw_things", "raw_things", 3),
             ("example_raw_others", "raw_others", 2),
-            ("example_raw_metadata", "raw_example_metadata", 1),
+            ("example_raw_landing_metadata", "raw_landing_metadata", 1),
         ]
     }
     assert all(check.passed for check in result.get_asset_check_evaluations())
@@ -217,7 +170,7 @@ def test_build_raw_table_assets_failed_table_load_records_no_metadata(
     )
 
     assert not result.success
-    assert dg.AssetKey("example_raw_metadata") not in {
+    assert dg.AssetKey("example_raw_landing_metadata") not in {
         materialization.asset_key
         for materialization in result.asset_materializations_for_node(
             "example_raw_tables"
@@ -257,7 +210,6 @@ def test_build_raw_table_assets_refuses_a_release_name_that_is_not_an_identifier
             group="example",
             title="Example",
             tables=TABLES,
-            metadata_table="raw_example_metadata",
             release_names=("crs", "Crs Source"),
         )
 
@@ -283,7 +235,7 @@ def test_build_raw_table_assets_mismatched_release_names_load_no_table(
 
     assert not result.success
     assert not result.asset_materializations_for_node("example_raw_tables")
-    for table in ("raw_things", "raw_others", "raw_example_metadata"):
+    for table in ("raw_things", "raw_others", "raw_landing_metadata"):
         with pytest.raises(duckdb.CatalogException):
             warehouse.get_rows(f"example.{table}")
 
@@ -304,7 +256,7 @@ def test_build_raw_table_assets_defines_the_assets_downstream_of_the_directory()
             "example_raw_others"
         ): "Raw Example table loaded from others.parquet",
         dg.AssetKey(
-            "example_raw_metadata"
+            "example_raw_landing_metadata"
         ): "Extraction metadata for the Example raw data",
     }
     for spec in assets.specs:

@@ -1,4 +1,66 @@
 unit_tests:
+  - name: stg_spending_drops_unattributed_and_providerless_provided_rows
+    model: stg_climate_finance_spending
+    description: >
+      A provided row with a Bi_Multi code other than 2 repeats figures the
+      received rows hold, and one with no provider is attributed value no
+      developed provider takes, so both are dropped.
+    given:
+      - input: source('one_climate_finance', 'raw_climate_finance_spending')
+        rows:
+          - {family: provided, year: 2022, provider_code: 3, recipient_code: 55, bi_multi: 2, value: 20}
+          - {family: provided, year: 2022, provider_code: 3, recipient_code: 55, bi_multi: 1, value: 30}
+          - {family: provided, year: 2022, provider_code: null, recipient_code: 55, bi_multi: 2, value: 40}
+    expect:
+      rows:
+        - {provider_code: "3", value: 20}
+
+  - name: stg_spending_maps_unspecified_and_missing_recipients_to_9998
+    model: stg_climate_finance_spending
+    description: >
+      998, developing countries unspecified, becomes DAC recipient 9998, as does
+      a provided core contribution with no recipient. A received row with no
+      recipient is malformed and stays null, so the not_null test fails on it.
+    given:
+      - input: source('one_climate_finance', 'raw_climate_finance_spending')
+        rows:
+          - {family: received, year: 2022, provider_code: 3, recipient_code: 998, bi_multi: 1, value: 10}
+          - {family: provided, year: 2022, provider_code: 3, recipient_code: null, bi_multi: 2, value: 20}
+          - {family: received, year: 2022, provider_code: 3, recipient_code: null, bi_multi: 1, value: 30}
+    expect:
+      rows:
+        - {recipient_code: "9998", value: 10}
+        - {recipient_code: "9998", value: 20}
+        - {recipient_code: null, value: 30}
+
+  - name: stg_crdf_commitments_map_unspecified_recipients_to_9998
+    model: stg_climate_finance_crdf_commitments
+    description: 998, developing countries unspecified, becomes DAC recipient 9998.
+    given:
+      - input: source('one_climate_finance', 'raw_climate_finance_crdf_commitments')
+        rows:
+          - {year: 2022, provider_code: 3, recipient_code: 998, climate_usd: 10}
+          - {year: 2022, provider_code: 3, recipient_code: 55, climate_usd: 20}
+    expect:
+      rows:
+        - {recipient_code: "9998", climate_usd: 10}
+        - {recipient_code: "55", climate_usd: 20}
+
+  - name: stg_btr_totals_drop_rows_with_no_status_or_face_value
+    model: stg_climate_finance_btr_totals
+    description: >
+      A row with no status has no flow to publish under, and one with no face
+      value has no figure to publish, so both are dropped.
+    given:
+      - input: source('one_climate_finance', 'raw_climate_finance_btr_totals')
+        rows:
+          - {party: DNK, provider_code: 3, year: 2022, status: committed, funding: oda, face_usd_at_dac: 10}
+          - {party: DNK, provider_code: 3, year: 2022, status: null, funding: oda, face_usd_at_dac: 20}
+          - {party: DNK, provider_code: 3, year: 2022, status: disbursed, funding: oda, face_usd_at_dac: null}
+    expect:
+      rows:
+        - {status: committed, face_usd_at_dac: 10}
+
   - name: aggregated_sums_each_import_over_its_summed_dimension
     model: int_climate_finance_aggregated
     description: >

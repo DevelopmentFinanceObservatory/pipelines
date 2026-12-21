@@ -14,4 +14,4 @@ target = local
 
 [sqlfluff:rules:references.keywords]
 # Allowing for DC consistency
-ignore_words = value,year,variable,date,name
+ignore_words = value,year,variable,date,name,source
