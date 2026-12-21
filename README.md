@@ -19,7 +19,7 @@ Copy the example environment file, [`.env.example`](.env.example), and fill in t
 cp .env.example .env
 ```
 
-`DFO_ENVIRONMENT` selects where landing downloads and exports are written and which warehouse Dagster and dbt use: `local` uses `data/landing` and `data/exports` and the DuckDB database at `DUCKDB_PATH`, and `dev` uses the stores `LANDING_STORE_URI` and `EXPORT_STORE_URI` name, such as the dev project's GCS landing and export buckets, and the BigQuery project `BIGQUERY_PROJECT_ID` names. Definitions and dbt fail to load when it is unset or not one of these. After changing it, delete `dbt/target` and `src/dfo_pipelines/defs/.local_defs_state`, since Dagster reuses a cached dbt manifest parsed for the other environment. The tests set it to `local` themselves.
+`DFO_ENVIRONMENT` selects where landing downloads and exports are written and which warehouse Dagster and dbt use: `local` uses `data/landing` and `data/exports` and the DuckDB database at `DUCKDB_PATH`, and `dev` and `prod` use the stores `LANDING_STORE_URI` and `EXPORT_STORE_URI` name, such as their project's GCS landing and export buckets, and the BigQuery project `BIGQUERY_PROJECT_ID` names. Definitions and dbt fail to load when it is unset or not one of these. After changing it, delete `dbt/target` and `src/dfo_pipelines/defs/.local_defs_state`, since Dagster reuses a cached dbt manifest parsed for the other environment. The tests set it to `local` themselves.
 
 ## Project structure
 
@@ -109,6 +109,22 @@ To run them on every file:
 ```bash
 uv run pre-commit run --all-files
 ```
+
+## Deploying
+
+A push to `main` triggers the deploy workflow, which deploys to Dagster+ Serverless. The deploy fails if the code location doesn't load.
+
+### Rotating the service account key
+
+```bash
+gcloud iam service-accounts keys create ~/dfo-pipelines-prod-key.json \
+  --iam-account=dfo-pipelines@prod-fin-observatory.iam.gserviceaccount.com
+PIPELINES_SERVICE_ACCOUNT_KEY_BASE64="$(base64 -i ~/dfo-pipelines-prod-key.json)" \
+  uv run dg plus create env PIPELINES_SERVICE_ACCOUNT_KEY_BASE64 --from-local-env --scope full
+rm ~/dfo-pipelines-prod-key.json
+```
+
+Then trigger the deploy workflow. Once a run has succeeded on the new key, disable and delete the old one.
 
 ## License
 

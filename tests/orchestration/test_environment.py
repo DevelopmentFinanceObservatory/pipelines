@@ -45,11 +45,15 @@ def test_defs_bind_the_local_file_stores_to_data(
     assert resources["export_file_store"].base_path == "data/exports"
 
 
-def test_defs_bind_the_dev_landing_store_to_its_variable(
-    monkeypatch: pytest.MonkeyPatch,
+REMOTE_ENVIRONMENTS = [Environment.DEV, Environment.PROD]
+
+
+@pytest.mark.parametrize("environment", REMOTE_ENVIRONMENTS)
+def test_defs_bind_the_remote_landing_store_to_its_variable(
+    monkeypatch: pytest.MonkeyPatch, environment: Environment
 ) -> None:
-    """Test the dev environment reads the landing store from LANDING_STORE_URI"""
-    monkeypatch.setenv("DFO_ENVIRONMENT", Environment.DEV.value)
+    """Test each remote environment reads the landing store from LANDING_STORE_URI"""
+    monkeypatch.setenv("DFO_ENVIRONMENT", environment.value)
 
     resources = defs().resources
 
@@ -57,11 +61,12 @@ def test_defs_bind_the_dev_landing_store_to_its_variable(
     assert resources["landing_file_store"].base_path == dg.EnvVar("LANDING_STORE_URI")
 
 
-def test_defs_bind_the_dev_export_store_to_its_variable(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("environment", REMOTE_ENVIRONMENTS)
+def test_defs_bind_the_remote_export_store_to_its_variable(
+    monkeypatch: pytest.MonkeyPatch, environment: Environment
 ) -> None:
-    """Test the dev environment reads the export store from EXPORT_STORE_URI"""
-    monkeypatch.setenv("DFO_ENVIRONMENT", Environment.DEV.value)
+    """Test each remote environment reads the export store from EXPORT_STORE_URI"""
+    monkeypatch.setenv("DFO_ENVIRONMENT", environment.value)
 
     resources = defs().resources
 
@@ -69,12 +74,13 @@ def test_defs_bind_the_dev_export_store_to_its_variable(
     assert resources["export_file_store"].base_path == dg.EnvVar("EXPORT_STORE_URI")
 
 
-def test_defs_bind_the_dev_warehouse_to_bigquery(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("environment", REMOTE_ENVIRONMENTS)
+def test_defs_bind_the_remote_warehouse_to_bigquery(
+    monkeypatch: pytest.MonkeyPatch, environment: Environment
 ) -> None:
-    """Test the dev environment reads the BigQuery project and location from their
-    variables"""
-    monkeypatch.setenv("DFO_ENVIRONMENT", Environment.DEV.value)
+    """Test each remote environment reads the BigQuery project and location from
+    their variables"""
+    monkeypatch.setenv("DFO_ENVIRONMENT", environment.value)
 
     resources = defs().resources
 

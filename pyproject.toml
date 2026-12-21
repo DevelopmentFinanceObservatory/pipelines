@@ -30,6 +30,7 @@ dependencies = [
     "pydantic>=2.13",
     "gcsfs>=2026.6.0",
     "google-cloud-bigquery[bqstorage]>=3.47.0",
+    "dagster-cloud[serverless]>=1.13.31",
 ]
 
 [build-system]
@@ -57,6 +58,7 @@ directory_type = "project"
 
 [tool.dg.project]
 root_module = "dfo_pipelines"
+code_location_name = "pipelines"
 
 [tool.ruff]
 line-length = 88

@@ -4,9 +4,9 @@ name: CI
 # feature branch, and skips while the pull request is a draft. `ready_for_review`
 # is in the types so that marking it ready starts the run. Without it the
 # skipped jobs would stand as passing required checks on the commit and nothing
-# would have tested it. `ci` aggregates `lint`, `test` and `dbt-build`. The
-# rulesets require those three jobs, and `ci` is the check to require in
-# their place. The rulesets also require the head to be up to date with its
+# would have tested it. `ci` aggregates `lint`, `test`, `dbt-build` and
+# `docker-build`. The rulesets require the first three, and `ci` is the check to
+# require in their place. The rulesets also require the head to be up to date with its
 # base, so the tree a merge produces is the tree these jobs tested.
 on:
   pull_request:
@@ -188,13 +188,35 @@ jobs:
       - name: Run the row-count test
         run: uv run pytest tests/defs/dbt_ingest/test_defs.py
 
-  # The one check the rulesets should require in place of `lint`, `test` and
-  # `dbt-build`: it fails unless all three succeeded, so a skipped, cancelled or
+  # Builds the image the Dagster+ deploy ships, without pushing it, so a change
+  # that breaks the build fails here and not on the release to main.
+  docker-build:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # The one check the rulesets should require in place of `lint`, `test`,
+  # `dbt-build` and `docker-build`: it fails unless all four succeeded, so a skipped, cancelled or
   # failed job fails it. It is skipped, like the jobs, while the pull request is
   # a draft.
   ci:
     if: always() && github.event.pull_request.draft != true
-    needs: [lint, test, dbt-build]
+    needs: [lint, test, dbt-build, docker-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
