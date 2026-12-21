@@ -52,3 +52,12 @@ updates:
         applies-to: version-updates
         update-types: [major]
         patterns: ['*']
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns: ['*']
