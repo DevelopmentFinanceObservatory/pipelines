@@ -1,0 +1,16 @@
+# Secrets, local data and local tooling stay out of the image. The dbt state that
+# `dg plus deploy refresh-defs-state` writes under src/ must stay in.
+.env
+.env.*
+data/
+.venv/
+.git/
+.dagster_home/
+dbt/target/
+.claude/
+.codegraph/
+.idea/
+.pytest_cache/
+.ruff_cache/
+**/__pycache__/
+**/.DS_Store
