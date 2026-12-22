@@ -454,7 +454,13 @@ def test_observe_bulk_file_keeps_the_record_when_the_mirror_lags(
         release_date=date(2026, 10, 1),
         version_source="previous",
     )
-    (record,) = caplog.records
+    # Loading the definitions forwards each record to a Dagster logger, which
+    # captures it a second time.
+    (record,) = [
+        record
+        for record in caplog.records
+        if record.name == "dfo_pipelines.extraction.oecd"
+    ]
     assert record.levelname == "WARNING"
     assert VERSION in record.getMessage()
     assert OTHER_VERSION in record.getMessage()
