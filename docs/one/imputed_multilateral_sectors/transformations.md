@@ -19,6 +19,8 @@ sector mix each multilateral's spending followed, and Members' Total Use of the 
 supplies each provider's core contributions. Both are read through the `oda-data` package. The OECD's file
 host gives each bulk file a version token, its ETag, which changes whenever the file is rewritten. The
 release date of each file comes from the `-vYYYYMMDD` suffix of its label in the OECD's dataflow annotations.
+A label dated after the file was last modified announces a file not yet published, so a file already
+observed keeps the date recorded for it.
 `one_imputed_multilateral_sectors_source` observes the tokens and the release dates daily, so the pipeline
 reruns when any of them changes, and the observation fails when a file has no date. When the OECD's file host
 refuses a request, the token and release date come from a mirror holding identical copies of the OECD's

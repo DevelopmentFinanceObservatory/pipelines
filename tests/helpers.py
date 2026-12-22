@@ -1,5 +1,5 @@
-from collections.abc import Mapping
-from contextlib import ExitStack
+from collections.abc import Generator, Mapping
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, date, datetime
 from functools import cache
 from pathlib import Path
@@ -15,6 +15,7 @@ from upath import UPath
 
 from dfo_pipelines.definitions import defs
 from dfo_pipelines.extraction.metadata import write_extraction_metadata
+from dfo_pipelines.orchestration.oecd_observation import OECD_OBSERVATION_POOL
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
 from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
 
@@ -118,21 +119,46 @@ def record_observation(
     )
 
 
+@contextmanager
+def instance_with_pool_limit(
+    pool: str, limit: int | None = 1
+) -> Generator[dg.DagsterInstance]:
+    """A persistent Dagster instance whose `pool` has `limit` slots, or no limit
+
+    It captures no compute logs, since runs that overlap in one process would
+    restore each other's standard streams out of order.
+    """
+    no_compute_logs = {
+        "module": "dagster._core.storage.noop_compute_log_manager",
+        "class": "NoOpComputeLogManager",
+    }
+    with dg.instance_for_test(overrides={"compute_logs": no_compute_logs}) as instance:
+        if limit is not None:
+            instance.event_log_storage.set_concurrency_slots(pool, limit)
+        yield instance
+
+
 def observe_source(
     source: dg.SourceAsset, *, instance: dg.DagsterInstance | None = None
 ) -> dg.ObserveResult:
     """Observe the source as its daily run does, returning what it recorded
 
     Observations run through an explicitly resolved job because dg.materialize()
-    accepts a source asset but never calls its observe function.
+    accepts a source asset but never calls its observe function. The default
+    instance gives the OECD sources' pool its one slot.
     """
-    instance = instance or dg.DagsterInstance.ephemeral()
     defs = dg.Definitions(
         assets=[source],
         jobs=[dg.define_asset_job("observe", selection=[source.key])],
     )
-    assert defs.resolve_job_def("observe").execute_in_process(instance=instance).success
-    record = instance.get_latest_data_version_record(source.key, is_source=True)
+    job = defs.resolve_job_def("observe")
+    with (
+        nullcontext(instance)
+        if instance
+        else instance_with_pool_limit(OECD_OBSERVATION_POOL)
+    ) as observing:
+        assert job.execute_in_process(instance=observing).success
+        record = observing.get_latest_data_version_record(source.key, is_source=True)
     assert record is not None
     observation = record.asset_observation
     assert observation is not None

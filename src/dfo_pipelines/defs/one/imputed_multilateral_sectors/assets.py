@@ -3,8 +3,6 @@ from importlib.metadata import version as installed_version
 import dagster as dg
 import oda_data as oda
 import pandas as pd
-from oda_reader.download.download_tools import CRS_FLOW_URL, MULTI_FLOW_URL
-from oda_reader.multisystem import MULTISYSTEM_BULK_LABEL
 from upath import UPath
 
 from dfo_pipelines.data_commons.export import (
@@ -17,7 +15,6 @@ from dfo_pipelines.defs.dfo.ontology.assets import dfo_ontology_dc_ingestion
 from dfo_pipelines.defs.dfo.shared.assets import dfo_shared_dc_ingestion
 from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.extraction.oecd import (
-    CRS_BULK_LABEL,
     bulk_file_metadata,
     observed_release_date,
     verify_release_available,
@@ -25,7 +22,10 @@ from dfo_pipelines.extraction.oecd import (
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
 from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
 from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
-from dfo_pipelines.orchestration.oecd_observation import observe_oecd_bulk_file
+from dfo_pipelines.orchestration.oecd_observation import (
+    OECD_OBSERVATION_OP_TAGS,
+    observe_oecd_bulk_file,
+)
 from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 
 INDICATOR = "one.crs.imputed_multilateral_oda"
@@ -126,6 +126,7 @@ def build_quality_metadata(result: pd.DataFrame) -> dict[str, dg.MetadataValue]:
 @dg.observable_source_asset(
     group_name="one_imputed_multilateral_sectors",
     automation_condition=dg.AutomationCondition.on_cron("@daily"),
+    op_tags=OECD_OBSERVATION_OP_TAGS,
 )
 def one_imputed_multilateral_sectors_source(
     context: dg.AssetExecutionContext,
@@ -141,18 +142,10 @@ def one_imputed_multilateral_sectors_source(
 
     `oda_data` reads both files through `oda_reader`, whose version tokens are the
     release tokens `oda_data.Context` pins. Each file is observed on its own, from
-    the OECD or from oda_reader's mirror when the OECD gives no version.
+    the OECD or from oda_reader's mirror when the OECD refuses the request.
     """
-    crs = observe_oecd_bulk_file(
-        context, "crs", flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL, prefix="crs_"
-    )
-    multi = observe_oecd_bulk_file(
-        context,
-        "multisystem",
-        flow_url=MULTI_FLOW_URL,
-        label=MULTISYSTEM_BULK_LABEL,
-        prefix="multisystem_",
-    )
+    crs = observe_oecd_bulk_file(context, "crs", prefix="crs_")
+    multi = observe_oecd_bulk_file(context, "multisystem", prefix="multisystem_")
     # observe_bulk_file dates both files
     assert crs.release_date is not None
     assert multi.release_date is not None
@@ -174,9 +167,7 @@ def one_imputed_multilateral_sectors_source(
 
     return dg.ObserveResult(
         metadata={
-            "crs_url": dg.MetadataValue.text(crs.url),
             **bulk_file_metadata(crs, prefix="crs_"),
-            "multisystem_url": dg.MetadataValue.text(multi.url),
             **bulk_file_metadata(multi, prefix="multisystem_"),
             "oda_data_version": dg.MetadataValue.text(oda_data_version),
         },

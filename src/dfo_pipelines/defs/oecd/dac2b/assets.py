@@ -1,6 +1,4 @@
 import dagster as dg
-from oda_reader.dac2b import DAC2B_BULK_LABEL
-from oda_reader.download.download_tools import DAC2B_FLOW_URL
 from upath import UPath
 
 from dfo_pipelines.data_commons.export import (
@@ -20,23 +18,26 @@ from dfo_pipelines.extraction.oecd import (
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
 from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
 from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
-from dfo_pipelines.orchestration.oecd_observation import observe_oecd_bulk_file
+from dfo_pipelines.orchestration.oecd_observation import (
+    OECD_OBSERVATION_OP_TAGS,
+    observe_oecd_bulk_file,
+)
 from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 
 
 @dg.observable_source_asset(
     group_name="oecd_dac2b",
     automation_condition=dg.AutomationCondition.on_cron("@daily"),
+    op_tags=OECD_OBSERVATION_OP_TAGS,
 )
 def oecd_dac2b_source(context: dg.AssetExecutionContext) -> dg.ObserveResult:
     """Observed OECD DAC2b data version.
 
-    The source is observed daily via calls to the OECD API. When the OECD gives no
-    version, it comes from oda_reader's mirror, which never replaces a newer one.
+    The source is observed daily via calls to the OECD API. When the OECD refuses the
+    request, the version comes from oda_reader's mirror, which never replaces a newer
+    one.
     """
-    observed = observe_oecd_bulk_file(
-        context, "dac2b", flow_url=DAC2B_FLOW_URL, label=DAC2B_BULK_LABEL
-    )
+    observed = observe_oecd_bulk_file(context, "dac2b")
 
     data_version = dg.DataVersion(";".join([observed.url, observed.version]))
 

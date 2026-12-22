@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from importlib.metadata import version as installed_version
 from pathlib import Path
@@ -11,9 +12,7 @@ import pyarrow as pa
 import pytest
 from filelock import FileLock
 from oda_data import Context, ReleaseMismatchError
-from oda_reader import ScannedTable, TableLease
-from oda_reader.download.download_tools import CRS_FLOW_URL, MULTI_FLOW_URL
-from oda_reader.multisystem import MULTISYSTEM_BULK_LABEL
+from oda_reader import ReleaseInfo, ScannedTable, TableLease
 from upath import UPath
 
 from dfo_pipelines.data_commons.export import DOCUMENTATION_FILES
@@ -25,7 +24,6 @@ from dfo_pipelines.defs.one.imputed_multilateral_sectors.assets import (
     one_imputed_multilateral_sectors_raw_tables,
     one_imputed_multilateral_sectors_source,
 )
-from dfo_pipelines.extraction.oecd import CRS_BULK_LABEL
 from dfo_pipelines.orchestration.landing import Observation
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
 from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
@@ -116,7 +114,6 @@ SOURCE_COLUMNS = {
 class _Releases(NamedTuple):
     """What oda_reader reports and delivers, for a test to change"""
 
-    labels: dict[str, str | None]
     available: dict[str, str]
     delivered: dict[str, str]
     lease: MagicMock
@@ -131,7 +128,7 @@ def _write_table(path: Path, *, table: Literal["crs", "multisystem"]) -> None:
 
 @pytest.fixture(autouse=True)
 def releases(tmp_path_factory: pytest.TempPathFactory):
-    """Both releases labelled with a date, and available and delivered as observed"""
+    """Both releases available and delivered as observed"""
     directory = tmp_path_factory.mktemp("oda_reader")
     available = {"crs": CRS_VERSION, "multisystem": MULTI_VERSION}
     delivered = dict(available)
@@ -148,13 +145,7 @@ def releases(tmp_path_factory: pytest.TempPathFactory):
         )
         return TableLease(table, FileLock(directory / f"{dataset}.lock"))
 
-    labels: dict[str, str | None] = {"crs": "v20260801", "multisystem": "v20260715"}
     with (
-        patch(
-            f"{OECD_MODULE}.label_release",
-            autospec=True,
-            side_effect=lambda dataset, *, refresh: labels[dataset],
-        ),
         patch(
             f"{OECD_MODULE}.release",
             autospec=True,
@@ -162,9 +153,7 @@ def releases(tmp_path_factory: pytest.TempPathFactory):
         ),
         patch("oda_reader.lease", autospec=True, side_effect=deliver) as lease,
     ):
-        yield _Releases(
-            labels=labels, available=available, delivered=delivered, lease=lease
-        )
+        yield _Releases(available=available, delivered=delivered, lease=lease)
 
 
 def _row(
@@ -336,20 +325,28 @@ def test_build_quality_metadata_reports_hand_computed_values() -> None:
     ] == dg.MetadataValue.int(3)
 
 
-def _patched_bulk_versions(versions: tuple[tuple[str, str], tuple[str, str]]):
+LABELS = {"crs": "v20260801", "multisystem": "v20260715"}
+
+
+def _patched_bulk_versions(
+    versions: tuple[tuple[str, str], tuple[str, str]],
+    *,
+    labels: Mapping[str, str] = LABELS,
+):
     """Stand in for the OECD giving the (crs, multi) pair of URLs and versions"""
-    crs, multi = versions
-    by_lookup = {
-        (CRS_FLOW_URL, CRS_BULK_LABEL): crs,
-        (MULTI_FLOW_URL, MULTISYSTEM_BULK_LABEL): multi,
-    }
-    return patch(
-        f"{OECD_MODULE}.get_bulk_file_url_with_version",
-        autospec=True,
-        side_effect=lambda *, flow_url, label, bypass_annotation_cache: by_lookup[
-            flow_url, label
-        ],
-    )
+    observed = dict(zip(["crs", "multisystem"], versions, strict=True))
+
+    def release_info(dataset: str) -> ReleaseInfo:
+        url, version = observed[dataset]
+        return ReleaseInfo(
+            url=url,
+            release=version,
+            label_release=labels[dataset],
+            last_modified=None,
+            source="oecd",
+        )
+
+    return patch(f"{OECD_MODULE}.release_info", autospec=True, side_effect=release_info)
 
 
 def test_source_observe_fn_returns_metadata_and_data_version() -> None:
@@ -419,15 +416,16 @@ def test_source_data_version_moves_when_the_multisystem_token_alone_changes() ->
 
 @pytest.mark.parametrize("relabelled", ["crs", "multisystem"])
 def test_source_data_version_moves_when_a_release_date_alone_changes(
-    releases: _Releases, relabelled: str
+    relabelled: str,
 ) -> None:
     """Test a label the OECD corrects after replacing the file reruns the landing,
     which records the release date observed"""
+    labels = dict(LABELS)
     with _patched_bulk_versions(
-        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
+        ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION)), labels=labels
     ):
         baseline = observe_source(one_imputed_multilateral_sectors_source)
-        releases.labels[relabelled] = "v20261218"
+        labels[relabelled] = "v20261218"
         changed = observe_source(one_imputed_multilateral_sectors_source)
 
     assert baseline.data_version != changed.data_version
@@ -484,7 +482,7 @@ def test_fetch_imputed_multilateral_sectors_refuses_rows_in_another_unit(
 
 
 def test_fetch_imputed_multilateral_sectors_writes_the_rows_oda_data_computes(
-    landing_directory: UPath, releases: _Releases
+    landing_directory: UPath,
 ) -> None:
     """Test oda_data's own computation on small bulk files is landed and described,
     under the release dates observed
@@ -492,8 +490,6 @@ def test_fetch_imputed_multilateral_sectors_writes_the_rows_oda_data_computes(
     IFC reports only other official flows, so a share basis of ODA alone would leave
     its contribution unallocated.
     """
-    releases.labels.update(crs="v20261218", multisystem="v20261218")
-
     fetched = fetch_imputed_multilateral_sectors(landing_directory, _observation())
 
     with (landing_directory / "imputed_multilateral_sectors.parquet").open(

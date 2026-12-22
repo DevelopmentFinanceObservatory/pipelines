@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dagster as dg
-from oda_reader.download.download_tools import DAC2A_FLOW_URL
+from oda_reader import ReleaseInfo
 from upath import UPath
 
 from dfo_pipelines.defs.oecd.dac2a.assets import (
@@ -27,24 +27,26 @@ VERSION = "0x8DEDC2882EAC20B"
 
 def test_dac2a_source_observes_the_dac2a_bulk_file() -> None:
     """Test the source looks up the full DAC2a parquet in its dataflow and records its URL and version"""
+    info = ReleaseInfo(
+        url=DAC2A_TEST_URL,
+        release=VERSION,
+        label_release=None,
+        last_modified=None,
+        source="oecd",
+    )
     with patch(
-        "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
-        autospec=True,
-        return_value=(DAC2A_TEST_URL, VERSION),
+        "dfo_pipelines.extraction.oecd.release_info", autospec=True, return_value=info
     ) as lookup:
         result = observe_source(oecd_dac2a_source)
 
-    lookup.assert_called_once_with(
-        flow_url=DAC2A_FLOW_URL,
-        label="DAC2A full dataset (dotStat format)",
-        bypass_annotation_cache=True,
-    )
+    lookup.assert_called_once_with("dac2a")
     assert result.data_version == dg.DataVersion(f"{DAC2A_TEST_URL};{VERSION}")
     assert result.metadata is not None
     metadata = dict(result.metadata)
     assert metadata.pop("published_by")
     assert metadata == {
         "dagster/uri": dg.TextMetadataValue(DAC2A_TEST_URL),
+        "url": dg.TextMetadataValue(DAC2A_TEST_URL),
         "version": dg.TextMetadataValue(VERSION),
         "version_source": dg.TextMetadataValue("oecd"),
     }
