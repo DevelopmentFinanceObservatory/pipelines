@@ -1,6 +1,4 @@
 import dagster as dg
-from oda_reader.dac1 import DAC1_BULK_LABEL
-from oda_reader.download.download_tools import DAC1_FLOW_URL
 from upath import UPath
 
 from dfo_pipelines.data_commons.export import (
@@ -15,32 +13,39 @@ from dfo_pipelines.defs.world_bank.ids.assets import world_bank_ids_dc_ingestion
 from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.extraction.oecd import (
     DAC_COLUMN_RENAMES,
+    bulk_file_metadata,
     fetch_bulk_file,
-    resolve_bulk_file,
 )
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
 from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
 from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
+from dfo_pipelines.orchestration.oecd_observation import (
+    OECD_OBSERVATION_OP_TAGS,
+    observe_oecd_bulk_file,
+)
 from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 
 
 @dg.observable_source_asset(
     group_name="oecd_dac1",
     automation_condition=dg.AutomationCondition.on_cron("@daily"),
+    op_tags=OECD_OBSERVATION_OP_TAGS,
 )
-def oecd_dac1_source() -> dg.ObserveResult:
+def oecd_dac1_source(context: dg.AssetExecutionContext) -> dg.ObserveResult:
     """Observed OECD DAC1 data version.
 
-    The source is observed daily via calls to the OECD API.
+    The source is observed daily via calls to the OECD API. When the OECD refuses the
+    request, the version comes from oda_reader's mirror, which never replaces a newer
+    one.
     """
-    url, version = resolve_bulk_file(flow_url=DAC1_FLOW_URL, label=DAC1_BULK_LABEL)
+    observed = observe_oecd_bulk_file(context, "dac1")
 
-    data_version = dg.DataVersion(";".join([url, version]))
+    data_version = dg.DataVersion(";".join([observed.url, observed.version]))
 
     return dg.ObserveResult(
         metadata={
-            "dagster/uri": dg.MetadataValue.text(url),
-            "version": dg.MetadataValue.text(version),
+            "dagster/uri": dg.MetadataValue.text(observed.url),
+            **bulk_file_metadata(observed),
         },
         data_version=data_version,
     )

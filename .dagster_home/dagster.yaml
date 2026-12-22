@@ -4,3 +4,8 @@
 concurrency:
   runs:
     max_concurrent_runs: 1
+  # One slot for every pool that sets no limit of its own, which gives the
+  # oecd_observation pool the one slot its sources require. Each Dagster+ deployment
+  # sets the oecd_observation limit itself.
+  pools:
+    default_limit: 1
