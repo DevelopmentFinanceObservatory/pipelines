@@ -13,6 +13,7 @@ exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
 dcp-tools = false
+oda-data = false
 oda-reader = false
 
 [manifest]
@@ -956,7 +957,7 @@ requires-dist = [
     { name = "google-cloud-bigquery", extras = ["bqstorage"], specifier = ">=3.47.0" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "imf-reader", specifier = ">=2.3.0" },
-    { name = "oda-data", specifier = ">=3.0.1" },
+    { name = "oda-data", specifier = ">=3.0.3" },
     { name = "oda-reader", specifier = ">=1.18.3" },
     { name = "openpyxl", specifier = ">=3.1.0" },
     { name = "pandas", specifier = ">=3.0.5" },
@@ -2138,7 +2139,7 @@ wheels = [
 
 [[package]]
 name = "oda-data"
-version = "3.0.1"
+version = "3.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "duckdb" },
@@ -2149,9 +2150,9 @@ dependencies = [
     { name = "readerkit" },
     { name = "resolvekit" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/89/dc/90ab66593d1352d084029b98a74e597644ca6f20fe1dc2bcdaa2b5193c94/oda_data-3.0.1.tar.gz", hash = "sha256:e126d4cccac4c1a560739c06037ed9a5717a3f1a509ee9abc8ce762cdeaa41bb", size = 242666, upload-time = "2026-10-28T21:17:05.429Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/41/11/5c0262bd03ae8ddeb36d9f353a5367187d3576573de242086910ee4e72ef/oda_data-3.0.3.tar.gz", hash = "sha256:15b3a20d983e1497cc1e9119ca0d2cd8aef58a524f815e27b86c601942fd7053", size = 240338, upload-time = "2026-12-22T21:26:22.79Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c6/f0/b1a73d63899aa3713c9ce0391711e5a933188eaa3422b8ab8ac37119e0dd/oda_data-3.0.1-py3-none-any.whl", hash = "sha256:704858ec585d655e112efd67665f3f8bff4a312a173a0a7e98cc951a1ecd1d04", size = 259966, upload-time = "2026-10-28T21:17:04.176Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/07/599622be55bf4e0536f3d94ec70fa3a68fbf435f96d66d99526babb1a8d1/oda_data-3.0.3-py3-none-any.whl", hash = "sha256:4f8b8ced556525c0e067b0c3049e8ee1f133fe746d16270bb5a15086e55e8ad3", size = 260008, upload-time = "2026-12-22T21:26:21.588Z" },
 ]
 
 [[package]]
