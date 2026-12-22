@@ -13,15 +13,24 @@ _DAGSTER_PACKAGE = Path(dg.__file__).parent
 class _ForwardingHandler(logging.Handler):
     """Logs each record again through the Dagster logger of the same name"""
 
+    def filter(self, record: logging.LogRecord) -> bool | logging.LogRecord:
+        """Leave out what Dagster and its storage log
+
+        Records logged through Dagster's loggers reach the root logger too, and
+        forwarding them would loop. Dagster's SQLite storage also logs up to INFO,
+        through alembic and the root logger, while it holds a lock that storing a
+        forwarded record waits for. A handler filters a record before taking its own
+        lock, so leaving one out here never waits for another thread's record.
+        """
+        if record.name.startswith(_DAGSTER_LOGGERS):
+            return False
+        if record.levelno <= logging.INFO and Path(record.pathname).is_relative_to(
+            _DAGSTER_PACKAGE
+        ):
+            return False
+        return super().filter(record)
+
     def emit(self, record: logging.LogRecord) -> None:
-        # Records logged through Dagster's loggers reach the root logger too, and
-        # forwarding them would loop. Dagster's SQLite storage also logs through
-        # alembic and the root logger while it holds a lock that storing a forwarded
-        # record waits for.
-        if record.name.startswith(_DAGSTER_LOGGERS) or Path(
-            record.pathname
-        ).is_relative_to(_DAGSTER_PACKAGE):
-            return
         dg.get_dagster_logger(record.name).log(
             record.levelno, record.getMessage(), exc_info=record.exc_info
         )
