@@ -1,7 +1,9 @@
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from dagster._core.storage.event_log.sqlite import sqlite_event_log
 
 from dfo_pipelines.orchestration.logs import forward_library_logs_to_dagster
 
@@ -57,3 +59,35 @@ def test_library_exception_reaches_the_dagster_logger_with_its_traceback(
     assert [record.exc_info[1] for record in dagster_records if record.exc_info] == [
         error
     ]
+
+
+def test_messages_from_setting_up_dagsters_storage_are_not_forwarded(
+    dagster_records: list[logging.LogRecord],
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    """Test what the SQLite event store logs while it holds its lock is left out of
+    the run log, since storing it there would wait for the same lock"""
+    forward_library_logs_to_dagster()
+
+    with sqlite_event_log.SqliteEventLogStorage(str(tmp_path)).index_connection():
+        pass
+
+    assert caplog.records
+    assert dagster_records == []
+
+
+def test_message_dagster_logs_through_the_root_logger_is_not_forwarded(
+    dagster_records: list[logging.LogRecord],
+) -> None:
+    """Test a message logged by Dagster's own code is left out whatever its logger"""
+    forward_library_logs_to_dagster()
+    root = logging.getLogger()
+
+    root.handle(
+        root.makeRecord(
+            root.name, logging.INFO, sqlite_event_log.__file__, 1, "Retrying", (), None
+        )
+    )
+
+    assert dagster_records == []
