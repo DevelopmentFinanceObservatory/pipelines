@@ -29,7 +29,22 @@ class Observation:
     metadata: Mapping[str, Any]
 
 
-def _latest_observation(
+def latest_observation(
+    instance: dg.DagsterInstance, key: dg.AssetKey
+) -> Observation | None:
+    """The latest observation of the source asset `key`, or None when it has none
+    with a data version"""
+    record = instance.get_latest_data_version_record(key, is_source=True)
+    observation = record.asset_observation if record else None
+    if observation is None or observation.data_version is None:
+        return None
+    return Observation(
+        data_version=observation.data_version,
+        metadata={key: value.value for key, value in observation.metadata.items()},
+    )
+
+
+def _require_observation(
     instance: dg.DagsterInstance, source: dg.SourceAsset
 ) -> Observation:
     """The source's latest observation
@@ -37,16 +52,12 @@ def _latest_observation(
     Raises:
         ValueError: If the source has no observation with a data version.
     """
-    record = instance.get_latest_data_version_record(source.key, is_source=True)
-    observation = record.asset_observation if record else None
-    if observation is None or observation.data_version is None:
+    observation = latest_observation(instance, source.key)
+    if observation is None:
         raise ValueError(
             f"{source.key.to_user_string()} has no observation; observe it first"
         )
-    return Observation(
-        data_version=observation.data_version,
-        metadata={key: value.value for key, value in observation.metadata.items()},
-    )
+    return observation
 
 
 def _file_sizes(paths: Mapping[str, UPath]) -> dict[str, int]:
@@ -222,7 +233,7 @@ def build_landing_asset(
     def landing(
         context: dg.AssetExecutionContext, landing_file_store: UPathFileStoreResource
     ):
-        observation = _latest_observation(context.instance, source)
+        observation = _require_observation(context.instance, source)
         downloaded_at = datetime.now(UTC)
         with landing_file_store.write_once_directory(
             f"{group}/{dataset}",

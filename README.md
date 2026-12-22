@@ -51,6 +51,8 @@ Automation runs through one sensor, `automation_condition_sensor`. On a new loca
 
 On a fresh environment, materialize the dbt seeds, and any other asset with no parents, once by hand. `eager()` never builds an asset with no parents, so nothing downstream of them automates until they exist.
 
+Each observation of an OECD bulk file is compared with the one before it, so the five sources that read these files use the `oecd_observation` pool and are observed one at a time. Dagster leaves pools unlimited by default, so these observations fail unless the instance sets the `oecd_observation` limit to 1. `.dagster_home/dagster.yaml` sets one slot for the local instance, where a run killed during an observation keeps the slot until it is freed in the concurrency settings of the Dagster UI. Every Dagster+ deployment needs a limit of 1 on `oecd_observation` in its concurrency settings.
+
 ### Ingestion
 
 The identity that starts the ingestion workflow also needs `roles/workflows.viewer`. Each `*_dc_ingestion` asset reads the workflow's definition before it uploads the bundle, and stops if the workflow comes from a Data Commons Platform stack the installed dcp-tools can't start.

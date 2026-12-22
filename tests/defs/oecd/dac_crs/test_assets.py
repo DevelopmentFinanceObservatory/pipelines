@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dagster as dg
-from oda_reader.download.download_tools import CRS_FLOW_URL
+from oda_reader import ReleaseInfo
 from upath import UPath
 
 from dfo_pipelines.defs.oecd.dac_crs.assets import (
@@ -14,7 +14,11 @@ from dfo_pipelines.defs.oecd.dac_crs.assets import (
 )
 from dfo_pipelines.orchestration.landing import Observation
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
-from tests.helpers import exported_directory, warehouse_with_tables
+from tests.helpers import (
+    exported_directory,
+    observe_source,
+    warehouse_with_tables,
+)
 
 # Stand-in for the resolved bulk-download URL: never fetched, the lookup is mocked.
 CRS_TEST_URL = "https://webfs-dcd.oecd.org/data/dac_crs/CRS.parquet"
@@ -26,34 +30,31 @@ SOURCE_RELEASE_DATE = date(2026, 8, 1)
 def test_dac_crs_source_observes_the_crs_bulk_file() -> None:
     """Test the source looks up the full CRS parquet in its dataflow and records its
     URL, version and release date"""
-    observe = oecd_dac_crs_source.observe_fn
-    assert observe is not None
-
-    with (
-        patch(
-            "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
-            autospec=True,
-            return_value=(CRS_TEST_URL, SOURCE_VERSION),
-        ) as lookup,
-        patch(
-            "dfo_pipelines.extraction.oecd.label_release",
-            autospec=True,
-            return_value="v20260801",
-        ),
-    ):
-        result = observe()
-
-    lookup.assert_called_once_with(
-        flow_url=CRS_FLOW_URL, label="CRS-Parquet", bypass_annotation_cache=True
+    info = ReleaseInfo(
+        url=CRS_TEST_URL,
+        release=SOURCE_VERSION,
+        label_release="v20260801",
+        last_modified=None,
+        source="oecd",
     )
-    assert isinstance(result, dg.ObserveResult)
+    with patch(
+        "dfo_pipelines.extraction.oecd.release_info", autospec=True, return_value=info
+    ) as lookup:
+        result = observe_source(oecd_dac_crs_source)
+
+    lookup.assert_called_once_with("crs")
     assert result.data_version == dg.DataVersion(
         f"{CRS_TEST_URL};{SOURCE_VERSION};2026-08-01"
     )
-    assert result.metadata == {
+    assert result.metadata is not None
+    metadata = dict(result.metadata)
+    assert metadata.pop("published_by")
+    assert metadata == {
         "dagster/uri": dg.TextMetadataValue(CRS_TEST_URL),
+        "url": dg.TextMetadataValue(CRS_TEST_URL),
         "version": dg.TextMetadataValue(SOURCE_VERSION),
         "release_date": dg.TextMetadataValue("2026-08-01"),
+        "version_source": dg.TextMetadataValue("oecd"),
     }
 
 

@@ -11,7 +11,11 @@ from upath import UPath
 
 from dfo_pipelines.extraction.metadata import METADATA_FILE_NAME, FetchedRelease
 from dfo_pipelines.orchestration.automation import EAGER_WHEN_CHECKS_PASS
-from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
+from dfo_pipelines.orchestration.landing import (
+    Observation,
+    build_landing_asset,
+    latest_observation,
+)
 from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
 from tests.helpers import (
@@ -598,3 +602,17 @@ def test_build_landing_asset_is_rerun_with_its_raw_tables_when_the_source_change
         automation.materialize(automation.landing, automation.raw_tables)
 
         assert set(automation.tick().values()) == {0}
+
+
+def test_latest_observation_is_none_until_the_source_is_observed() -> None:
+    """Test a source asset can look up its own latest observation before it has one"""
+    instance = dg.DagsterInstance.ephemeral()
+    assert latest_observation(instance, example_source.key) is None
+
+    record_observation(
+        instance, example_source, data_version="v20260801", metadata={"files": 2}
+    )
+
+    assert latest_observation(instance, example_source.key) == Observation(
+        data_version="v20260801", metadata={"files": 2}
+    )

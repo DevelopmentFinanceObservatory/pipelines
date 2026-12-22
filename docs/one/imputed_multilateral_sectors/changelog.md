@@ -1,3 +1,11 @@
+## 2026-12-23 Complete data for 2025
+
+### Changed
+
+- Data for 2025 is computed from the OECD's final releases of 18 December 2026 and covers
+  48 providers, up from 2. The import's provenance marks no year as partial.
+- Shares for earlier years include the OECD's revisions to multilateral spending.
+
 ## 2026-10-29 Partial year published, marked as partial
 
 ### Changed
