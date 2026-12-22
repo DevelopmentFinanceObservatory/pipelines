@@ -17,11 +17,12 @@ provider code and is not part of this dataset.
 The pipeline downloads two OECD bulk releases: the Creditor Reporting System (CRS), which supplies the
 sector mix each multilateral's spending followed, and Members' Total Use of the Multilateral System, which
 supplies each provider's core contributions. Both are read through the `oda-data` package. The OECD's file
-host gives each bulk file a version token, its ETag, which changes whenever the file is rewritten.
-`resolve_bulk_versions` in `src/dfo_pipelines/defs/one/imputed_multilateral_sectors/assets.py` reads both
-tokens. The release date of each file comes from the `-vYYYYMMDD` suffix of its label in the OECD's dataflow
-annotations. `one_imputed_multilateral_sectors_source` observes the tokens and the release dates daily, so the
-pipeline reruns when any of them changes, and the observation fails when a label carries no date.
+host gives each bulk file a version token, its ETag, which changes whenever the file is rewritten. The
+release date of each file comes from the `-vYYYYMMDD` suffix of its label in the OECD's dataflow annotations.
+`one_imputed_multilateral_sectors_source` observes the tokens and the release dates daily, so the pipeline
+reruns when any of them changes, and the observation fails when a file has no date. When the OECD's file host
+refuses a request, the token and release date come from a mirror holding identical copies of the OECD's
+files, and an older release never replaces a newer one.
 
 The figures are computed from the two releases observed, and the data records the dates of those releases.
 

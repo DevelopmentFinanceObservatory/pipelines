@@ -13,14 +13,14 @@ from dfo_pipelines.defs.dfo.shared.assets import dfo_shared_dc_ingestion
 from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.extraction.oecd import (
     CRS_BULK_LABEL,
+    bulk_file_metadata,
     fetch_bulk_file,
-    fetch_label_release_date,
     observed_release_date,
-    resolve_bulk_file,
 )
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
 from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
 from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
+from dfo_pipelines.orchestration.oecd_observation import observe_oecd_bulk_file
 from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 
 
@@ -28,23 +28,28 @@ from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table
     group_name="oecd_dac_crs",
     automation_condition=dg.AutomationCondition.on_cron("@daily"),
 )
-def oecd_dac_crs_source() -> dg.ObserveResult:
+def oecd_dac_crs_source(context: dg.AssetExecutionContext) -> dg.ObserveResult:
     """Observed OECD DAC CRS data version.
 
-    The source is observed daily via calls to the OECD API. The release date is part
-    of the data version because the OECD can correct a label after it replaces the
-    file, and the landing records the release date observed.
+    The source is observed daily via calls to the OECD API. When the OECD gives no
+    version, it and the release date come from oda_reader's mirror, which never
+    replaces a newer release. The release date is part of the data version because the
+    OECD can correct a label after it replaces the file, and the landing records the
+    release date observed.
     """
-    url, version = resolve_bulk_file(flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL)
-    release_date = fetch_label_release_date("crs")
+    observed = observe_oecd_bulk_file(
+        context, "crs", flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL
+    )
+    assert observed.release_date is not None  # observe_bulk_file dates a CRS file
 
-    data_version = dg.DataVersion(";".join([url, version, release_date.isoformat()]))
+    data_version = dg.DataVersion(
+        ";".join([observed.url, observed.version, observed.release_date.isoformat()])
+    )
 
     return dg.ObserveResult(
         metadata={
-            "dagster/uri": dg.MetadataValue.text(url),
-            "version": dg.MetadataValue.text(version),
-            "release_date": dg.MetadataValue.text(release_date.isoformat()),
+            "dagster/uri": dg.MetadataValue.text(observed.url),
+            **bulk_file_metadata(observed),
         },
         data_version=data_version,
     )

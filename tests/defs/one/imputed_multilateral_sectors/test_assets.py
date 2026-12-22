@@ -24,7 +24,6 @@ from dfo_pipelines.defs.one.imputed_multilateral_sectors.assets import (
     one_imputed_multilateral_sectors_dc_export,
     one_imputed_multilateral_sectors_raw_tables,
     one_imputed_multilateral_sectors_source,
-    resolve_bulk_versions,
 )
 from dfo_pipelines.extraction.oecd import CRS_BULK_LABEL
 from dfo_pipelines.orchestration.landing import Observation
@@ -33,6 +32,7 @@ from dfo_pipelines.resources.warehouse import DuckDBWarehouseResource
 from tests.helpers import (
     exported_directory,
     load_raw_tables,
+    observe_source,
     warehouse_with_tables,
     write_landing_directory,
 )
@@ -165,55 +165,6 @@ def releases(tmp_path_factory: pytest.TempPathFactory):
         yield _Releases(
             labels=labels, available=available, delivered=delivered, lease=lease
         )
-
-
-def _bulk_lookup(*, flow_url: str, label: str, bypass_annotation_cache: bool) -> tuple:
-    """Stand in for get_bulk_file_url_with_version, keyed on flow_url"""
-    assert bypass_annotation_cache is True
-    if flow_url == CRS_FLOW_URL:
-        assert label == CRS_BULK_LABEL
-        return CRS_TEST_URL, CRS_VERSION
-    if flow_url == MULTI_FLOW_URL:
-        assert label == MULTISYSTEM_BULK_LABEL
-        return MULTI_TEST_URL, MULTI_VERSION
-    raise AssertionError(f"unexpected flow_url {flow_url}")
-
-
-def test_resolve_bulk_versions_reads_both_releases() -> None:
-    """Test both the CRS and Members' Total Use bulk files are resolved"""
-    with patch(
-        f"{OECD_MODULE}.get_bulk_file_url_with_version",
-        autospec=True,
-        side_effect=_bulk_lookup,
-    ) as lookup:
-        crs, multi = resolve_bulk_versions()
-
-    assert crs == (CRS_TEST_URL, CRS_VERSION)
-    assert multi == (MULTI_TEST_URL, MULTI_VERSION)
-    assert lookup.call_count == 2
-
-
-def test_resolve_bulk_versions_raises_when_multisystem_version_unavailable() -> None:
-    """Test a missing Members' Total Use version fails loudly too
-
-    Both upstreams are fingerprinted, so either one resolving to no version
-    must stop the observation rather than silently pinning only the CRS side.
-    """
-
-    def lookup(*, flow_url: str, label: str, bypass_annotation_cache: bool) -> tuple:
-        if flow_url == CRS_FLOW_URL:
-            return CRS_TEST_URL, CRS_VERSION
-        return MULTI_TEST_URL, None
-
-    with (
-        patch(
-            f"{OECD_MODULE}.get_bulk_file_url_with_version",
-            autospec=True,
-            side_effect=lookup,
-        ),
-        pytest.raises(ValueError, match="Bulk file version check"),
-    ):
-        resolve_bulk_versions()
 
 
 def _row(
@@ -386,28 +337,31 @@ def test_build_quality_metadata_reports_hand_computed_values() -> None:
 
 
 def _patched_bulk_versions(versions: tuple[tuple[str, str], tuple[str, str]]):
-    """Stand in for resolve_bulk_versions, returning the given (crs, multi) pair"""
+    """Stand in for the OECD giving the (crs, multi) pair of URLs and versions"""
+    crs, multi = versions
+    by_lookup = {
+        (CRS_FLOW_URL, CRS_BULK_LABEL): crs,
+        (MULTI_FLOW_URL, MULTISYSTEM_BULK_LABEL): multi,
+    }
     return patch(
-        f"{ASSETS_MODULE}.resolve_bulk_versions",
+        f"{OECD_MODULE}.get_bulk_file_url_with_version",
         autospec=True,
-        return_value=versions,
+        side_effect=lambda *, flow_url, label, bypass_annotation_cache: by_lookup[
+            flow_url, label
+        ],
     )
 
 
 def test_source_observe_fn_returns_metadata_and_data_version() -> None:
     """Test the source's observe fn records both releases and joins their data version"""
-    observe = one_imputed_multilateral_sectors_source.observe_fn
-    assert observe is not None
-
     with (
         _patched_bulk_versions(
             ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
         ),
         patch(f"{ASSETS_MODULE}.installed_version", return_value="3.0.1"),
     ):
-        result = observe()
+        result = observe_source(one_imputed_multilateral_sectors_source)
 
-    assert isinstance(result, dg.ObserveResult)
     assert result.data_version == dg.DataVersion(
         ";".join(
             [
@@ -437,34 +391,28 @@ def test_source_data_version_moves_when_the_crs_token_alone_changes() -> None:
     data version that only tracked one input would leave the pipeline stale
     after a CRS-only republish.
     """
-    observe = one_imputed_multilateral_sectors_source.observe_fn
-    assert observe is not None
-
     with _patched_bulk_versions(
         ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
     ):
-        baseline = observe()
+        baseline = observe_source(one_imputed_multilateral_sectors_source)
     with _patched_bulk_versions(
         ((CRS_TEST_URL, OTHER_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
     ):
-        changed = observe()
+        changed = observe_source(one_imputed_multilateral_sectors_source)
 
     assert baseline.data_version != changed.data_version
 
 
 def test_source_data_version_moves_when_the_multisystem_token_alone_changes() -> None:
     """Test a Members' Total Use republish alone is enough to move the observed data version"""
-    observe = one_imputed_multilateral_sectors_source.observe_fn
-    assert observe is not None
-
     with _patched_bulk_versions(
         ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
     ):
-        baseline = observe()
+        baseline = observe_source(one_imputed_multilateral_sectors_source)
     with _patched_bulk_versions(
         ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, OTHER_VERSION))
     ):
-        changed = observe()
+        changed = observe_source(one_imputed_multilateral_sectors_source)
 
     assert baseline.data_version != changed.data_version
 
@@ -475,15 +423,12 @@ def test_source_data_version_moves_when_a_release_date_alone_changes(
 ) -> None:
     """Test a label the OECD corrects after replacing the file reruns the landing,
     which records the release date observed"""
-    observe = one_imputed_multilateral_sectors_source.observe_fn
-    assert observe is not None
-
     with _patched_bulk_versions(
         ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
     ):
-        baseline = observe()
+        baseline = observe_source(one_imputed_multilateral_sectors_source)
         releases.labels[relabelled] = "v20261218"
-        changed = observe()
+        changed = observe_source(one_imputed_multilateral_sectors_source)
 
     assert baseline.data_version != changed.data_version
 
@@ -494,23 +439,20 @@ def test_source_data_version_moves_when_the_oda_data_version_alone_changes() -> 
     oda-data computes the imputation, so a new release of it changes the
     result even when neither OECD source has republished.
     """
-    observe = one_imputed_multilateral_sectors_source.observe_fn
-    assert observe is not None
-
     with (
         _patched_bulk_versions(
             ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
         ),
         patch(f"{ASSETS_MODULE}.installed_version", return_value="3.0.1"),
     ):
-        baseline = observe()
+        baseline = observe_source(one_imputed_multilateral_sectors_source)
     with (
         _patched_bulk_versions(
             ((CRS_TEST_URL, CRS_VERSION), (MULTI_TEST_URL, MULTI_VERSION))
         ),
         patch(f"{ASSETS_MODULE}.installed_version", return_value="3.1.0"),
     ):
-        changed = observe()
+        changed = observe_source(one_imputed_multilateral_sectors_source)
 
     assert baseline.data_version != changed.data_version
 

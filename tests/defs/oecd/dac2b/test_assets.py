@@ -14,7 +14,11 @@ from dfo_pipelines.defs.oecd.dac2b.assets import (
 )
 from dfo_pipelines.orchestration.landing import Observation
 from dfo_pipelines.resources.file_store import UPathFileStoreResource
-from tests.helpers import exported_directory, warehouse_with_tables
+from tests.helpers import (
+    exported_directory,
+    observe_source,
+    warehouse_with_tables,
+)
 
 # Stand-in for the resolved bulk-download URL: never fetched, the lookup is mocked.
 DAC2B_TEST_URL = "https://webfs-dcd.oecd.org/data/dac2b/DAC2b.parquet"
@@ -24,24 +28,24 @@ VERSION = "0x8DEDC2882EAC20B"
 
 def test_dac2b_source_observes_the_dac2b_bulk_file() -> None:
     """Test the source looks up the full DAC2b parquet in its dataflow and records its URL and version"""
-    observe = oecd_dac2b_source.observe_fn
-    assert observe is not None
-
     with patch(
         "dfo_pipelines.extraction.oecd.get_bulk_file_url_with_version",
         autospec=True,
         return_value=(DAC2B_TEST_URL, VERSION),
     ) as lookup:
-        result = observe()
+        result = observe_source(oecd_dac2b_source)
 
     lookup.assert_called_once_with(
         flow_url=DAC2B_FLOW_URL, label=DAC2B_BULK_LABEL, bypass_annotation_cache=True
     )
-    assert isinstance(result, dg.ObserveResult)
     assert result.data_version == dg.DataVersion(f"{DAC2B_TEST_URL};{VERSION}")
-    assert result.metadata == {
+    assert result.metadata is not None
+    metadata = dict(result.metadata)
+    assert metadata.pop("published_by")
+    assert metadata == {
         "dagster/uri": dg.TextMetadataValue(DAC2B_TEST_URL),
         "version": dg.TextMetadataValue(VERSION),
+        "version_source": dg.TextMetadataValue("oecd"),
     }
 
 

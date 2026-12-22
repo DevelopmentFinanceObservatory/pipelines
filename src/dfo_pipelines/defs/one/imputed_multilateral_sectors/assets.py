@@ -18,14 +18,14 @@ from dfo_pipelines.defs.dfo.shared.assets import dfo_shared_dc_ingestion
 from dfo_pipelines.extraction.metadata import FetchedRelease
 from dfo_pipelines.extraction.oecd import (
     CRS_BULK_LABEL,
-    fetch_label_release_date,
+    bulk_file_metadata,
     observed_release_date,
-    resolve_bulk_file,
     verify_release_available,
 )
 from dfo_pipelines.orchestration.dc_export import build_dc_export_asset
 from dfo_pipelines.orchestration.dc_ingestion import build_dc_ingestion_asset
 from dfo_pipelines.orchestration.landing import Observation, build_landing_asset
+from dfo_pipelines.orchestration.oecd_observation import observe_oecd_bulk_file
 from dfo_pipelines.orchestration.raw_tables import RawTableSpec, build_raw_table_assets
 
 INDICATOR = "one.crs.imputed_multilateral_oda"
@@ -44,28 +44,6 @@ _COLUMN_RENAMES = {
 # A window's money concentrated at or above this share in a single purpose
 # code is counted by _flagged_concentration_count.
 _CONCENTRATION_THRESHOLD = 0.5
-
-
-def resolve_bulk_versions() -> tuple[tuple[str, str], tuple[str, str]]:
-    """Resolve (url, version) for the CRS and Members' Total Use bulk files.
-
-    `oda_data` reads both files through `oda_reader`, whose version tokens are the
-    release tokens `oda_data.Context` pins.
-
-    Returns:
-        tuple: ((crs_url, crs_version), (multisystem_url, multisystem_version)).
-
-    Raises:
-        ValueError: If either lookup returns no version.
-    """
-    crs_url, crs_version = resolve_bulk_file(
-        flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL
-    )
-
-    multi_url, multi_version = resolve_bulk_file(
-        flow_url=MULTI_FLOW_URL, label=MULTISYSTEM_BULK_LABEL
-    )
-    return (crs_url, crs_version), (multi_url, multi_version)
 
 
 def _allocation_status_shares(result: pd.DataFrame) -> dict[str, dg.MetadataValue]:
@@ -149,7 +127,9 @@ def build_quality_metadata(result: pd.DataFrame) -> dict[str, dg.MetadataValue]:
     group_name="one_imputed_multilateral_sectors",
     automation_condition=dg.AutomationCondition.on_cron("@daily"),
 )
-def one_imputed_multilateral_sectors_source() -> dg.ObserveResult:
+def one_imputed_multilateral_sectors_source(
+    context: dg.AssetExecutionContext,
+) -> dg.ObserveResult:
     """Observed CRS and Members' Total Use data versions the imputation depends on.
 
     The imputation reads CRS multilateral spending for the
@@ -158,21 +138,35 @@ def one_imputed_multilateral_sectors_source() -> dg.ObserveResult:
     itself is upgraded. The release dates are part of the data version because
     the OECD can correct a label after it replaces the file, and the landing
     records the release dates observed.
+
+    `oda_data` reads both files through `oda_reader`, whose version tokens are the
+    release tokens `oda_data.Context` pins. Each file is observed on its own, from
+    the OECD or from oda_reader's mirror when the OECD gives no version.
     """
-    (crs_url, crs_version), (multi_url, multi_version) = resolve_bulk_versions()
-    crs_release_date = fetch_label_release_date("crs").isoformat()
-    multi_release_date = fetch_label_release_date("multisystem").isoformat()
+    crs = observe_oecd_bulk_file(
+        context, "crs", flow_url=CRS_FLOW_URL, label=CRS_BULK_LABEL, prefix="crs_"
+    )
+    multi = observe_oecd_bulk_file(
+        context,
+        "multisystem",
+        flow_url=MULTI_FLOW_URL,
+        label=MULTISYSTEM_BULK_LABEL,
+        prefix="multisystem_",
+    )
+    # observe_bulk_file dates both files
+    assert crs.release_date is not None
+    assert multi.release_date is not None
     oda_data_version = installed_version("oda-data")
 
     data_version = dg.DataVersion(
         ";".join(
             [
-                crs_url,
-                crs_version,
-                crs_release_date,
-                multi_url,
-                multi_version,
-                multi_release_date,
+                crs.url,
+                crs.version,
+                crs.release_date.isoformat(),
+                multi.url,
+                multi.version,
+                multi.release_date.isoformat(),
                 oda_data_version,
             ]
         )
@@ -180,12 +174,10 @@ def one_imputed_multilateral_sectors_source() -> dg.ObserveResult:
 
     return dg.ObserveResult(
         metadata={
-            "crs_url": dg.MetadataValue.text(crs_url),
-            "crs_version": dg.MetadataValue.text(crs_version),
-            "crs_release_date": dg.MetadataValue.text(crs_release_date),
-            "multisystem_url": dg.MetadataValue.text(multi_url),
-            "multisystem_version": dg.MetadataValue.text(multi_version),
-            "multisystem_release_date": dg.MetadataValue.text(multi_release_date),
+            "crs_url": dg.MetadataValue.text(crs.url),
+            **bulk_file_metadata(crs, prefix="crs_"),
+            "multisystem_url": dg.MetadataValue.text(multi.url),
+            **bulk_file_metadata(multi, prefix="multisystem_"),
             "oda_data_version": dg.MetadataValue.text(oda_data_version),
         },
         data_version=data_version,

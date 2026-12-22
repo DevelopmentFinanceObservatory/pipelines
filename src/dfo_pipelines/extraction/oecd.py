@@ -1,16 +1,22 @@
+import logging
 import re
 import shutil
 import tempfile
 from collections.abc import Mapping
-from datetime import date
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from email.utils import parsedate_to_datetime
 from importlib.metadata import version as installed_version
 from typing import Any, Literal
 
 from oda_reader import BulkFileNotCachedError, label_release, release, scan
 from oda_reader.download.download_tools import get_bulk_file_url_with_version
+from oda_reader.download.mirror import MirrorFile, fetch_manifest, mirror_base_url
 from upath import UPath
 
 from dfo_pipelines.extraction.metadata import FetchedRelease
+
+logger = logging.getLogger(__name__)
 
 CRS_BULK_LABEL = "CRS-Parquet"
 
@@ -33,25 +39,6 @@ DAC_COLUMN_RENAMES = {
     "PART": "part_code",
     "Part": "part_name",
 }
-
-
-def resolve_bulk_file(*, flow_url: str, label: str) -> tuple[str, str]:
-    """The URL and version token of the OECD bulk file `label` lists at `flow_url`
-
-    Raises:
-        ValueError: If the lookup returns no version token.
-    """
-    # bypass_annotation_cache defeats oda_reader's 7-day on-disk HTTP cache,
-    # which would otherwise let a daily observation serve a version token up to
-    # a week old.
-    url, version = get_bulk_file_url_with_version(
-        flow_url=flow_url, label=label, bypass_annotation_cache=True
-    )
-    if version is None:
-        raise ValueError(
-            f"Bulk file version check: could not get the version of {label!r} at {url}"
-        )
-    return url, version
 
 
 def parse_release_date(release_id: str, *, label: str) -> date:
@@ -109,6 +96,213 @@ def observed_release_date(metadata: Mapping[str, Any], *, key: str) -> date:
     return date.fromisoformat(metadata[key])
 
 
+@dataclass(frozen=True)
+class ObservedBulkFile:
+    """An OECD bulk file as an observation saw it
+
+    Attributes:
+        url: Where the OECD publishes the file.
+        version: The file's version token.
+        published_by: A UTC instant the file was published no later than.
+        release_date: Date of the release, for the CRS and multisystem files, and
+            None for the DAC files.
+        version_source: Where the version came from: the OECD, oda_reader's mirror,
+            or the previous observation when the mirror lags it.
+    """
+
+    url: str
+    version: str
+    published_by: datetime
+    release_date: date | None
+    version_source: Literal["oecd", "mirror", "previous"]
+
+
+@dataclass(frozen=True)
+class RecordedBulkFile:
+    """What an earlier observation recorded of an OECD bulk file
+
+    `published_by` and `release_date` are None when the observation recorded none.
+    """
+
+    version: str
+    published_by: datetime | None
+    release_date: date | None
+
+
+def recorded_bulk_file(
+    metadata: Mapping[str, Any], *, prefix: str = ""
+) -> RecordedBulkFile | None:
+    """The bulk file an observation's metadata records under `prefix`, or None when
+    it records no version"""
+    version = metadata.get(f"{prefix}version")
+    if version is None:
+        return None
+    published_by = metadata.get(f"{prefix}published_by")
+    release_date = metadata.get(f"{prefix}release_date")
+    return RecordedBulkFile(
+        version=version,
+        published_by=datetime.fromisoformat(published_by) if published_by else None,
+        release_date=date.fromisoformat(release_date) if release_date else None,
+    )
+
+
+def bulk_file_metadata(
+    observed: ObservedBulkFile, *, prefix: str = ""
+) -> dict[str, str]:
+    """The observation metadata recording `observed`, each key under `prefix`"""
+    metadata = {
+        f"{prefix}version": observed.version,
+        f"{prefix}published_by": observed.published_by.isoformat(),
+        f"{prefix}version_source": observed.version_source,
+    }
+    if observed.release_date is not None:
+        metadata[f"{prefix}release_date"] = observed.release_date.isoformat()
+    return metadata
+
+
+def observe_bulk_file(
+    dataset: Literal["crs", "dac1", "dac2a", "dac2b", "multisystem"],
+    *,
+    flow_url: str,
+    label: str,
+    previous: RecordedBulkFile | None,
+) -> ObservedBulkFile:
+    """The bulk file `label` lists at `flow_url`, never older than the one recorded
+
+    The OECD's own version is always accepted. When the OECD gives none, the version
+    comes from oda_reader's mirror, which holds the OECD's bytes under its tokens but
+    can lag. A mirror copy is accepted when nothing is recorded, when it is the file
+    recorded, or when the OECD last modified it after `previous.published_by`.
+    Otherwise the previous observation stands.
+
+    `published_by` is the time of observation for the OECD's answer: a file published
+    after it was served has a later Last-Modified. For a mirror copy it is the copy's
+    Last-Modified, since a newer file can be published before the mirror catches up.
+
+    Args:
+        dataset: oda_reader's name for the bulk file.
+        flow_url: The OECD dataflow that lists the file.
+        label: The annotation label the file is listed under.
+        previous: What the latest observation recorded, or None.
+
+    Raises:
+        ValueError: If the OECD gives no version and the mirror's copy cannot be
+            read, dated or compared with the one recorded.
+    """
+    observed_at = datetime.now(UTC)
+    # bypass_annotation_cache defeats oda_reader's 7-day on-disk HTTP cache,
+    # which would otherwise let a daily observation serve a version token up to
+    # a week old.
+    url, version = get_bulk_file_url_with_version(
+        flow_url=flow_url, label=label, bypass_annotation_cache=True
+    )
+    if version is not None:
+        return ObservedBulkFile(
+            url=url,
+            version=version,
+            published_by=observed_at,
+            release_date=fetch_label_release_date(dataset)
+            if dataset in ("crs", "multisystem")
+            else None,
+            version_source="oecd",
+        )
+
+    entry, modified = _mirror_entry(url, label=label)
+    observed = _compare_mirror_entry(
+        entry,
+        modified=modified,
+        url=url,
+        label=label,
+        dated=dataset in ("crs", "multisystem"),
+        previous=previous,
+    )
+    if dataset in ("crs", "multisystem") and observed.release_date is None:
+        raise ValueError(
+            f"Neither the mirror nor the previous observation gives a release date "
+            f"for {label!r} at {url}"
+        )
+    return observed
+
+
+def _mirror_entry(url: str, *, label: str) -> tuple[MirrorFile, datetime]:
+    """The mirror's manifest entry for `url`, and when the OECD last modified it
+
+    Raises:
+        ValueError: If the mirror is off, its manifest is unreadable, or it holds no
+            dated copy of the file.
+    """
+    unavailable = f"The OECD gave no version of {label!r} at {url}, and"
+    base = mirror_base_url()
+    if base is None:
+        raise ValueError(f"{unavailable} the mirror is off")
+    manifest = fetch_manifest(base=base)
+    if manifest is None:
+        raise ValueError(f"{unavailable} the mirror's manifest cannot be read")
+    entry = manifest.files.get(url)
+    if entry is None:
+        raise ValueError(f"{unavailable} the mirror has no entry for it")
+    if entry.last_modified is None:
+        raise ValueError(f"{unavailable} the mirror's entry has no last_modified")
+    modified = parsedate_to_datetime(entry.last_modified)
+    # An HTTP date is in GMT, which the parser leaves unmarked when written -0000.
+    return entry, modified.replace(tzinfo=modified.tzinfo or UTC).astimezone(UTC)
+
+
+def _compare_mirror_entry(
+    entry: MirrorFile,
+    *,
+    modified: datetime,
+    url: str,
+    label: str,
+    dated: bool,
+    previous: RecordedBulkFile | None,
+) -> ObservedBulkFile:
+    """The mirror's copy, or the previous observation when the copy is not newer
+
+    Raises:
+        ValueError: If the copy differs from a file recorded without `published_by`.
+    """
+    # The mirror's own label, since OECD's can name a release the mirror lacks.
+    mirrored_date = (
+        parse_release_date(entry.label_release, label=label)
+        if dated and entry.label_release is not None
+        else None
+    )
+    published_by = modified
+    release_date = mirrored_date
+    if previous is not None and entry.token == previous.version:
+        published_by = previous.published_by or modified
+        release_date = max(
+            filter(None, (previous.release_date, mirrored_date)), default=None
+        )
+    elif previous is not None:
+        if previous.published_by is None:
+            raise ValueError(
+                f"The mirror holds {entry.token} of {label!r} at {url}, but the "
+                f"observation of {previous.version} records no published_by to "
+                "compare it with: observe the source from somewhere the OECD answers"
+            )
+        if modified <= previous.published_by:
+            logger.warning(
+                f"The mirror lags on {label!r} at {url}: it holds {entry.token}, no "
+                f"newer than {previous.version} already observed, which stands"
+            )
+            return ObservedBulkFile(
+                url=url,
+                version=previous.version,
+                published_by=previous.published_by,
+                release_date=previous.release_date,
+                version_source="previous",
+            )
+    return ObservedBulkFile(
+        url=url,
+        version=entry.token,
+        published_by=published_by,
+        release_date=release_date,
+        version_source="mirror",
+    )
+
+
 def _refuse_another_release(
     dataset: str, version: str, *, observed_version: str, stage: str
 ) -> None:
@@ -129,11 +323,12 @@ def verify_release_available(
 ) -> None:
     """Refuse when the release a download would deliver is not the one observed
 
-    An observation records only a token the OECD itself announces, because the mirror
-    can lag and would move the data version backwards. A landing accepts a copy from
-    the OECD or from oda_reader's mirror when its token is the one observed: the token
-    names the bytes, and oda_reader checks a mirror copy's SHA-256. oda_reader gives
-    the mirror's token only when the OECD refuses to give its own.
+    An observation takes the mirror's token only when the OECD gives none, and only
+    for a file no older than the one recorded, as `observe_bulk_file` says. A landing
+    accepts a copy from the OECD or from oda_reader's mirror when its token is the one
+    observed: the token names the bytes, and oda_reader checks a mirror copy's
+    SHA-256. oda_reader gives the mirror's token only when the OECD refuses to give
+    its own.
 
     Nothing is downloaded, so the release delivered still has to be checked. That
     check alone decides when no version is available to compare, as when the version

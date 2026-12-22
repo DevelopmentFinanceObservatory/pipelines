@@ -118,6 +118,31 @@ def record_observation(
     )
 
 
+def observe_source(
+    source: dg.SourceAsset, *, instance: dg.DagsterInstance | None = None
+) -> dg.ObserveResult:
+    """Observe the source as its daily run does, returning what it recorded
+
+    Observations run through an explicitly resolved job because dg.materialize()
+    accepts a source asset but never calls its observe function.
+    """
+    instance = instance or dg.DagsterInstance.ephemeral()
+    defs = dg.Definitions(
+        assets=[source],
+        jobs=[dg.define_asset_job("observe", selection=[source.key])],
+    )
+    assert defs.resolve_job_def("observe").execute_in_process(instance=instance).success
+    record = instance.get_latest_data_version_record(source.key, is_source=True)
+    assert record is not None
+    observation = record.asset_observation
+    assert observation is not None
+    assert observation.data_version is not None
+    return dg.ObserveResult(
+        metadata=observation.metadata,
+        data_version=dg.DataVersion(observation.data_version),
+    )
+
+
 def materialization(result: dg.ExecuteInProcessResult) -> dg.AssetMaterialization:
     """The one asset materialization the run recorded"""
     [event] = result.get_asset_materialization_events()

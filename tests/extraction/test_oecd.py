@@ -1,20 +1,26 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version as installed_version
 from pathlib import Path
+from typing import Any, Literal
 from unittest.mock import patch
 
 import pytest
 from oda_reader import BulkFileNotCachedError, ScannedTable
+from oda_reader.download.mirror import MirrorFile, MirrorManifest
 from upath import UPath
 
 from dfo_pipelines.extraction.oecd import (
+    ObservedBulkFile,
+    RecordedBulkFile,
+    bulk_file_metadata,
     fetch_bulk_file,
     fetch_label_release_date,
+    observe_bulk_file,
     observed_release_date,
     parse_release_date,
-    resolve_bulk_file,
+    recorded_bulk_file,
 )
 
 # Stand-in for a resolved bulk-download URL: never fetched, the lookup is mocked.
@@ -94,29 +100,6 @@ def _version_lookup(version: str | None):
         autospec=True,
         return_value=(BULK_FILE_URL, version),
     )
-
-
-def test_resolve_bulk_file_returns_the_url_and_version_bypassing_the_cache() -> None:
-    """Test the bulk file is looked up by flow and label, bypassing oda_reader's
-    annotation cache so a daily observation sees a republish"""
-    with _version_lookup("0x8DEDC2882EAC20B") as lookup:
-        assert resolve_bulk_file(flow_url=FLOW_URL, label="DAC1 full dataset") == (
-            BULK_FILE_URL,
-            "0x8DEDC2882EAC20B",
-        )
-
-    lookup.assert_called_once_with(
-        flow_url=FLOW_URL, label="DAC1 full dataset", bypass_annotation_cache=True
-    )
-
-
-def test_resolve_bulk_file_raises_without_a_version() -> None:
-    """Test a lookup with no version token raises, since nothing could gate a rerun"""
-    with (
-        _version_lookup(None),
-        pytest.raises(ValueError, match="Bulk file version check"),
-    ):
-        resolve_bulk_file(flow_url=FLOW_URL, label="DAC1 full dataset")
 
 
 VERSION = "0x8DF2533665E7CB7"
@@ -257,3 +240,257 @@ def test_fetch_bulk_file_refuses_a_file_it_cannot_date(
         )
 
     assert list(tmp_path.iterdir()) == []
+
+
+M1 = datetime(2026, 8, 1, 12, tzinfo=UTC)
+M2 = datetime(2026, 9, 1, 12, tzinfo=UTC)
+
+
+def _http_date(instant: datetime) -> str:
+    return instant.strftime("%a, %d %b %Y %H:%M:%S GMT")
+
+
+def _mirror_file(
+    *,
+    token: str = OTHER_VERSION,
+    label_release: str | None = "v20260901",
+    last_modified: str | None = _http_date(M2),
+) -> MirrorFile:
+    return MirrorFile(
+        token=token,
+        token_kind="etag",
+        label_release=label_release,
+        object="oecd/dac1/file",
+        size=1,
+        sha256="0" * 64,
+        checked_at=M2,
+        last_modified=last_modified,
+    )
+
+
+@dataclass
+class _Mirror:
+    """oda_reader's mirror, for a test to change"""
+
+    base: str | None = "https://mirror.example/oecd/"
+    entry: MirrorFile | None = None
+    readable: bool = True
+
+
+@pytest.fixture
+def mirror() -> Iterator[_Mirror]:
+    """The OECD refusing its version, and the mirror holding a copy of the file"""
+    mirror = _Mirror(entry=_mirror_file())
+
+    def fetch_manifest(*, base: str) -> MirrorManifest | None:
+        assert base == mirror.base
+        if not mirror.readable:
+            return None
+        files = {} if mirror.entry is None else {BULK_FILE_URL: mirror.entry}
+        return MirrorManifest(generated_at=M2, attribution="OECD", files=files)
+
+    with (
+        _version_lookup(None),
+        patch(
+            "dfo_pipelines.extraction.oecd.mirror_base_url",
+            autospec=True,
+            side_effect=lambda: mirror.base,
+        ),
+        patch(
+            "dfo_pipelines.extraction.oecd.fetch_manifest",
+            autospec=True,
+            side_effect=fetch_manifest,
+        ),
+    ):
+        yield mirror
+
+
+def _observe(
+    dataset: Literal["crs", "dac1"] = "crs",
+    *,
+    previous: RecordedBulkFile | None = None,
+) -> ObservedBulkFile:
+    return observe_bulk_file(
+        dataset, flow_url=FLOW_URL, label="Full dataset", previous=previous
+    )
+
+
+@pytest.mark.parametrize(
+    ("dataset", "release_date"), [("crs", date(2026, 10, 1)), ("dac1", None)]
+)
+def test_observe_bulk_file_accepts_the_oecds_version(
+    dataset: Literal["crs", "dac1"], release_date: date | None
+) -> None:
+    """Test the OECD's own version is taken over a later record, published by the
+    time of observation and dated by its label when the file is dated"""
+    previous = RecordedBulkFile(
+        version=OTHER_VERSION,
+        published_by=datetime(2100, 1, 1, tzinfo=UTC),
+        release_date=date(2100, 1, 1),
+    )
+    before = datetime.now(UTC)
+    with _version_lookup(VERSION) as lookup, _label_release("v20261001"):
+        observed = _observe(dataset, previous=previous)
+
+    lookup.assert_called_once_with(
+        flow_url=FLOW_URL, label="Full dataset", bypass_annotation_cache=True
+    )
+    assert before <= observed.published_by <= datetime.now(UTC)
+    assert observed == ObservedBulkFile(
+        url=BULK_FILE_URL,
+        version=VERSION,
+        published_by=observed.published_by,
+        release_date=release_date,
+        version_source="oecd",
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "label_release"),
+    [
+        ({"base": None}, "v20260901"),
+        ({"readable": False}, "v20260901"),
+        ({"entry": None}, "v20260901"),
+        ({"entry": _mirror_file(last_modified=None)}, "v20260901"),
+        ({"entry": _mirror_file(label_release=None)}, None),
+    ],
+    ids=["off", "unreadable", "no entry", "no last_modified", "no release date"],
+)
+def test_observe_bulk_file_refuses_a_mirror_that_cannot_answer(
+    mirror: _Mirror, changes: dict[str, Any], label_release: str | None
+) -> None:
+    """Test nothing is observed from a mirror that is off, unreadable, or lacks the
+    copy or its dates"""
+    for name, value in changes.items():
+        setattr(mirror, name, value)
+
+    with pytest.raises(ValueError, match="Full dataset"):
+        _observe()
+
+
+@pytest.mark.parametrize(
+    ("dataset", "release_date"), [("crs", date(2026, 9, 1)), ("dac1", None)]
+)
+def test_observe_bulk_file_takes_the_mirrors_copy_when_nothing_is_recorded(
+    mirror: _Mirror, dataset: Literal["crs", "dac1"], release_date: date | None
+) -> None:
+    """Test a first mirror copy is published by its Last-Modified and dated by its
+    own label"""
+    assert _observe(dataset) == ObservedBulkFile(
+        url=BULK_FILE_URL,
+        version=OTHER_VERSION,
+        published_by=M2,
+        release_date=release_date,
+        version_source="mirror",
+    )
+
+
+@pytest.mark.parametrize(
+    ("published_by", "recorded_date", "label_release", "release_date"),
+    [
+        (M1, date(2026, 8, 1), "v20260901", date(2026, 9, 1)),
+        (M1, date(2026, 10, 1), "v20260901", date(2026, 10, 1)),
+        (M1, date(2026, 8, 1), None, date(2026, 8, 1)),
+        (None, None, "v20260901", date(2026, 9, 1)),
+    ],
+    ids=["label forward", "label back", "no label", "nothing but the version"],
+)
+def test_observe_bulk_file_keeps_the_file_recorded(
+    mirror: _Mirror,
+    published_by: datetime | None,
+    recorded_date: date | None,
+    label_release: str | None,
+    release_date: date,
+) -> None:
+    """Test the same file keeps its published_by, and its release date only moves
+    forward"""
+    mirror.entry = _mirror_file(token=VERSION, label_release=label_release)
+
+    observed = _observe(previous=RecordedBulkFile(VERSION, published_by, recorded_date))
+
+    assert observed == ObservedBulkFile(
+        url=BULK_FILE_URL,
+        version=VERSION,
+        published_by=published_by or M2,
+        release_date=release_date,
+        version_source="mirror",
+    )
+
+
+def test_observe_bulk_file_takes_a_copy_published_after_the_one_recorded(
+    mirror: _Mirror,
+) -> None:
+    """Test a mirror copy observed late, after a newer file was published, does not
+    hold that file back once the mirror serves it"""
+    mirror.entry = _mirror_file(
+        token=VERSION, label_release="v20260801", last_modified=_http_date(M1)
+    )
+    first = _observe()
+    mirror.entry = _mirror_file()
+
+    observed = _observe(previous=recorded_bulk_file(bulk_file_metadata(first)))
+
+    assert observed == ObservedBulkFile(
+        url=BULK_FILE_URL,
+        version=OTHER_VERSION,
+        published_by=M2,
+        release_date=date(2026, 9, 1),
+        version_source="mirror",
+    )
+
+
+@pytest.mark.parametrize("published_by", [M2, M2 + timedelta(seconds=1)])
+def test_observe_bulk_file_keeps_the_record_when_the_mirror_lags(
+    mirror: _Mirror, published_by: datetime, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test a mirror copy no newer than the file recorded leaves the record standing,
+    with a warning"""
+    previous = RecordedBulkFile(VERSION, published_by, date(2026, 10, 1))
+
+    assert _observe(previous=previous) == ObservedBulkFile(
+        url=BULK_FILE_URL,
+        version=VERSION,
+        published_by=published_by,
+        release_date=date(2026, 10, 1),
+        version_source="previous",
+    )
+    (record,) = caplog.records
+    assert record.levelname == "WARNING"
+    assert VERSION in record.getMessage()
+    assert OTHER_VERSION in record.getMessage()
+
+
+def test_observe_bulk_file_refuses_a_copy_it_cannot_compare(mirror: _Mirror) -> None:
+    """Test another file than one recorded without published_by is refused, since it
+    could be older"""
+    with pytest.raises(ValueError, match="published_by"):
+        _observe(previous=RecordedBulkFile(VERSION, None, date(2026, 8, 1)))
+
+
+@pytest.mark.parametrize(
+    ("prefix", "release_date"), [("", date(2026, 9, 1)), ("crs_", None)]
+)
+def test_bulk_file_metadata_reads_back_what_was_observed(
+    prefix: str, release_date: date | None
+) -> None:
+    """Test an observation's metadata holds each value under its key and reads back"""
+    observed = ObservedBulkFile(BULK_FILE_URL, VERSION, M1, release_date, "mirror")
+
+    metadata = bulk_file_metadata(observed, prefix=prefix)
+
+    expected = {
+        f"{prefix}version": VERSION,
+        f"{prefix}published_by": "2026-08-01T12:00:00+00:00",
+        f"{prefix}version_source": "mirror",
+    }
+    if release_date is not None:
+        expected[f"{prefix}release_date"] = "2026-09-01"
+    assert metadata == expected
+    assert recorded_bulk_file(metadata, prefix=prefix) == RecordedBulkFile(
+        VERSION, M1, release_date
+    )
+
+
+def test_recorded_bulk_file_is_none_without_a_version() -> None:
+    """Test metadata recording no version under the prefix is no record"""
+    assert recorded_bulk_file({"version": VERSION}, prefix="crs_") is None
