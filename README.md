@@ -51,7 +51,7 @@ Automation runs through one sensor, `automation_condition_sensor`. On a new loca
 
 On a fresh environment, materialize the dbt seeds, and any other asset with no parents, once by hand. `eager()` never builds an asset with no parents, so nothing downstream of them automates until they exist.
 
-Each observation of an OECD bulk file is compared with the one before it, so the five sources that read these files use the `oecd_observation` pool and are observed one at a time. Dagster leaves pools unlimited by default, so these observations fail unless the instance sets the `oecd_observation` limit to 1. `.dagster_home/dagster.yaml` sets one slot for the local instance. Every Dagster+ deployment needs a limit of 1 on `oecd_observation` in its concurrency settings.
+Each observation of an OECD bulk file is compared with the one before it, so the five sources that read these files use the `oecd_observation` pool and are observed one at a time. Dagster leaves pools unlimited by default, so these observations fail unless the instance sets the `oecd_observation` limit to 1. `.dagster_home/dagster.yaml` sets one slot for the local instance, where a run killed during an observation keeps the slot until it is freed in the concurrency settings of the Dagster UI. Every Dagster+ deployment needs a limit of 1 on `oecd_observation` in its concurrency settings.
 
 ### Ingestion
 

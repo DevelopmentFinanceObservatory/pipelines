@@ -242,17 +242,17 @@ def _observe(
 @pytest.mark.parametrize(
     ("dataset", "release_date"), [("crs", date(2026, 8, 1)), ("dac1", None)]
 )
+@pytest.mark.parametrize(("published_by", "url"), [(M1, BULK_FILE_URL), (None, None)])
 def test_observe_bulk_file_accepts_the_oecds_version(
-    dataset: Literal["crs", "dac1"], release_date: date | None
+    dataset: Literal["crs", "dac1"],
+    release_date: date | None,
+    published_by: datetime | None,
+    url: str | None,
 ) -> None:
-    """Test the OECD's own version is taken over a later record, published by its
-    Last-Modified and dated by its label when the file is dated"""
-    previous = RecordedBulkFile(
-        version=VERSION,
-        published_by=datetime(2100, 1, 1, tzinfo=UTC),
-        release_date=date(2100, 1, 1),
-        url=BULK_FILE_URL,
-    )
+    """Test the OECD's own version is taken over an older record and one it cannot be
+    compared with, published by its Last-Modified and dated by its label when the file
+    is dated"""
+    previous = RecordedBulkFile(VERSION, published_by, date(2026, 7, 1), url)
 
     observed = _observe(
         _info("oecd", label_release="v20260801"), dataset, previous=previous
@@ -399,6 +399,16 @@ def test_observe_bulk_file_refuses_a_file_it_cannot_date(
         _observe(info, previous=previous)
 
 
+def test_observe_bulk_file_reads_the_label_as_a_date_in_paris() -> None:
+    """Test a file modified after midnight in Paris is dated by that day's label, while
+    the UTC date is still the day before"""
+    modified = datetime(2026, 8, 31, 22, 30, tzinfo=UTC)
+
+    observed = _observe(_info("oecd", last_modified=modified))
+
+    assert observed.release_date == date(2026, 9, 1)
+
+
 def test_observe_bulk_file_accepts_a_label_it_cannot_check() -> None:
     """Test an OECD answer without a Last-Modified is dated by its label"""
     observed = _observe(_info("oecd", label_release=AHEAD, last_modified=None))
@@ -425,15 +435,18 @@ def test_observe_bulk_file_takes_a_copy_published_after_the_one_recorded() -> No
 
 
 @pytest.mark.parametrize("published_by", [M2, M2 + timedelta(seconds=1)])
-def test_observe_bulk_file_keeps_the_record_when_the_mirror_lags(
-    published_by: datetime, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("source", ["oecd", "mirror"])
+def test_observe_bulk_file_keeps_the_record_over_a_file_no_newer(
+    source: Literal["oecd", "mirror"],
+    published_by: datetime,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Test a mirror copy no newer than the file recorded leaves the record standing
-    under its URL, with a warning"""
+    """Test a file no newer than the one recorded, from the OECD or the mirror, leaves
+    the record standing under its URL, with a warning"""
     recorded_url = "https://webfs-dcd.oecd.org/data/dac1/retired.parquet"
     previous = RecordedBulkFile(VERSION, published_by, date(2026, 10, 1), recorded_url)
 
-    assert _observe(_info(), previous=previous) == ObservedBulkFile(
+    assert _observe(_info(source), previous=previous) == ObservedBulkFile(
         url=recorded_url,
         version=VERSION,
         published_by=published_by,

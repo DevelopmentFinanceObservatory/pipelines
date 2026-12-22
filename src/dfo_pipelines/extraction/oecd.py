@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from importlib.metadata import version as installed_version
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from oda_reader import (
     BulkFileNotCachedError,
@@ -20,6 +21,8 @@ from upath import UPath
 from dfo_pipelines.extraction.metadata import FetchedRelease
 
 logger = logging.getLogger(__name__)
+
+_OECD_TIMEZONE = ZoneInfo("Europe/Paris")
 
 # The raw tables' names for the DAC1, DAC2a and DAC2b columns staging reads, and for
 # the donor, recipient and part names.
@@ -96,7 +99,7 @@ class ObservedBulkFile:
         release_date: Date of the release, for the CRS and multisystem files, and
             None for the DAC files.
         version_source: Where the version came from: the OECD, oda_reader's mirror,
-            or the previous observation when the mirror lags it.
+            or the previous observation when the file given is no newer.
     """
 
     url: str
@@ -160,12 +163,13 @@ def observe_bulk_file(
 ) -> ObservedBulkFile:
     """The bulk file of `dataset`, never older than the one recorded
 
-    The OECD's own version is always accepted. When the OECD refuses the request, with
-    a Cloudflare challenge, a 403 or a 429, the version comes from oda_reader's mirror,
-    which holds the OECD's bytes under its tokens but can lag. A mirror copy is
-    accepted when nothing is recorded, when it is the file recorded, or when the OECD
-    last modified it after `previous.published_by`. Otherwise the previous observation
-    stands, under its recorded URL.
+    The version comes from the OECD, or from oda_reader's mirror when the OECD refuses
+    the request, with a Cloudflare challenge, a 403 or a 429. The mirror holds the
+    OECD's bytes under its tokens but can lag, and a cache in front of either can give
+    an older file. A file is accepted when nothing is recorded, when it is the file
+    recorded, or when the OECD last modified it after `previous.published_by`.
+    Otherwise the previous observation stands, under its recorded URL. An answer from
+    the OECD that cannot be compared with the record is accepted.
 
     `published_by` for the OECD's answer is the file's Last-Modified time, or the time
     after the answer when it carries none. For a mirror copy it is the copy's
@@ -185,43 +189,42 @@ def observe_bulk_file(
     dated = dataset in ("crs", "multisystem")
     recorded = previous if previous and previous.version == info.release else None
 
-    if info.source == "oecd":
-        published_by = info.last_modified or datetime.now(UTC)
-    else:
-        if info.last_modified is None:
-            raise ValueError(
-                f"The mirror's copy of {dataset!r} at {info.url} has no Last-Modified "
-                "time"
-            )
-        published_by = info.last_modified
-        if recorded is not None:
+    if info.source == "mirror" and info.last_modified is None:
+        raise ValueError(
+            f"The mirror's copy of {dataset!r} at {info.url} has no Last-Modified time"
+        )
+    published_by = info.last_modified or datetime.now(UTC)
+
+    if recorded is not None:
+        if info.source == "mirror":
             published_by = recorded.published_by or published_by
-        elif previous is not None:
-            if previous.published_by is None or previous.url is None:
+    elif previous is not None:
+        if previous.published_by is None or previous.url is None:
+            if info.source == "mirror":
                 raise ValueError(
                     f"The mirror holds {info.release} of {dataset!r} at {info.url}, "
                     f"but the observation of {previous.version} lacks the published_by "
                     "or url needed to keep it: observe the source from somewhere the "
                     "OECD answers"
                 )
-            if info.last_modified <= previous.published_by:
-                logger.warning(
-                    f"The mirror lags on {dataset!r} at {info.url}: it holds "
-                    f"{info.release}, no newer than {previous.version} already "
-                    "observed, which stands"
+        elif published_by <= previous.published_by:
+            logger.warning(
+                f"The {info.source} file of {dataset!r} at {info.url} is "
+                f"{info.release}, no newer than {previous.version} already observed, "
+                "which stands"
+            )
+            if dated and previous.release_date is None:
+                raise ValueError(
+                    f"The observation of {previous.version} of {dataset!r} that "
+                    "stands records no release date"
                 )
-                if dated and previous.release_date is None:
-                    raise ValueError(
-                        f"The observation of {previous.version} of {dataset!r} that "
-                        "stands records no release date"
-                    )
-                return ObservedBulkFile(
-                    url=previous.url,
-                    version=previous.version,
-                    published_by=previous.published_by,
-                    release_date=previous.release_date,
-                    version_source="previous",
-                )
+            return ObservedBulkFile(
+                url=previous.url,
+                version=previous.version,
+                published_by=previous.published_by,
+                release_date=previous.release_date,
+                version_source="previous",
+            )
 
     return ObservedBulkFile(
         url=info.url,
@@ -240,8 +243,8 @@ def _release_date(
     """The release date of the file `info` names
 
     The label is read apart from the file, so it dates the file only when its date is
-    no later than the UTC date the file was last modified: a later one announces a file
-    not yet published. Without a Last-Modified time the label cannot be checked and is
+    no later than the date in Paris, where the OECD publishes, when the file was last
+    modified: a later one announces a file not yet published. Without a Last-Modified time the label cannot be checked and is
     accepted. A mirror copy of the file recorded never moves its date back.
 
     Args:
@@ -257,7 +260,7 @@ def _release_date(
     if info.label_release is not None:
         labelled = parse_release_date(info.label_release, label=dataset)
         modified = info.last_modified
-        if modified is None or labelled <= modified.astimezone(UTC).date():
+        if modified is None or labelled <= modified.astimezone(_OECD_TIMEZONE).date():
             if info.source == "mirror" and recorded_date is not None:
                 return max(recorded_date, labelled)
             return labelled
