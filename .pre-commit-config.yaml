@@ -149,7 +149,7 @@ repos:
         args: [--number]
         additional_dependencies:
           - mdformat-gfm==1.0.0
-          - mdformat-frontmatter==2.2.0
+          - mdformat-frontmatter==2.3.0
         exclude: ^tests/.*/fixtures/
         # Example: limit to docs if desired
         # files: ^(README\.md|docs/|.*/README\.md)$
